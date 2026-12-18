@@ -1,0 +1,3 @@
+SoundHost/emu8950.* linguist-vendored
+SoundHost/emuadpcm.* linguist-vendored
+*.dro binary
