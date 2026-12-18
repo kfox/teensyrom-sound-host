@@ -1,0 +1,83 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '23 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - run: npm test
+
+  build:
+    name: build (core ${{ matrix.core }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # A core change can break this host at the source level; the weekly run finds it.
+        core: ${{ fromJSON(github.event_name == 'pull_request' && '["pinned"]' || '["pinned", "main"]') }}
+    env:
+      TR_CORE: ${{ github.workspace }}/core
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: sound-host
+
+      - name: Choose the core commit
+        id: core
+        run: |
+          if [ "${{ matrix.core }}" = pinned ]; then ref=$(cat sound-host/CORE_PIN); else ref=main; fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          repository: SensoriumEmbedded/TeensyROM
+          ref: ${{ steps.core.outputs.ref }}
+          path: core
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: sound-host/.nvmrc
+
+      - name: Install the toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y acme
+          CLI=$(cd core && node tools/install-arduino-cli.mjs)
+          if [ "$CLI" != arduino-cli ]; then
+            dirname "$CLI" >> "$GITHUB_PATH"
+            export PATH="$(dirname "$CLI"):$PATH"
+          fi
+          arduino-cli config init --additional-urls https://www.pjrc.com/teensy/package_teensy_index.json
+          arduino-cli core update-index
+          arduino-cli core install teensy:avr@1.61.0
+          arduino-cli lib install CRC32@2.0.1
+
+      - name: Build the host
+        working-directory: sound-host
+        run: npm run build:host -- --out "$GITHUB_WORKSPACE/out"
+
+      - name: Build the launcher package
+        working-directory: sound-host
+        run: npm run build:launcher -- --out "$GITHUB_WORKSPACE/out"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sound-host-core-${{ matrix.core }}
+          path: |
+            out/*.TRH
+            out/VMS
+          if-no-files-found: error

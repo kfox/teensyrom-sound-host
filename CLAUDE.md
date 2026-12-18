@@ -1,0 +1,35 @@
+# CLAUDE.md
+
+Guidance for Claude Code in this repository. Start with [README.md](README.md).
+
+The sound host runs in place of the TeensyROM+ main image and inherits the core's PHI2
+interrupt, so the core's `docs/Architecture/Constraints.md` applies here in full. Read it
+before changing anything in `SoundHost/`.
+
+## Gates
+
+| Gate | When |
+|---|---|
+| `npm test` | always |
+| `npm run build:host` | any change under `SoundHost/` or to `CORE_PIN`; show the memory report |
+| `npm run build:launcher` | a change to `tools/build-launcher.mjs` or to `CORE_PIN` |
+
+## Rules that bite hardest
+
+- **`SfxDevice.h`, `OplTimers.h` and `SfxWriteQueue.h` run on every bus cycle**, about
+  1 µs. No flash, no SD, no USB, no loops.
+- **The host's code is limited to 64 KiB of ITCM.** Mark thread-mode code that runs once
+  `FLASHMEM`. `--host-code-kib 96` raises the limit.
+- **The vendored emu8950 files stay as released.** Update them as a set, with the commit
+  named in the README.
+- **A changed golden hash means the sound changed.** Say why in the commit that changes it.
+- **Core changes go to the TeensyROM repository.** Update `CORE_PIN` here in the commit
+  that needs them.
+
+## High-risk paths
+
+- `SoundHost/SoundHost.ino` — the bus handlers and the hand-back to the menu
+- `SoundHost/SfxDevice.h` — runs on the PHI2 path
+- `SoundHost/OplTimers.h` — runs on the PHI2 path
+- `SoundHost/SfxWriteQueue.h` — shared between the PHI2 interrupt and `loop()`
+- `.github/workflows/**` — decides whether a PR may merge
