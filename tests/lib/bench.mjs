@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: MIT
+// Builds the native programs the tests drive, once per test process.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+
+const TESTS = path.join(import.meta.dirname, '..');
+const HOST = path.join(TESTS, '..', 'SoundHost');
+const WARNINGS = ['-Wall', '-Wextra', '-Werror'];
+
+export const BUS_HZ = 1022727;
+export const OPL_HZ = 3579545;
+export const CPU_HZ = 816000000;
+
+export const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'sound-host-'));
+process.on('exit', () => fs.rmSync(workDir, { recursive: true, force: true }));
+
+function run(exe, args, input) {
+  const ran = spawnSync(exe, args, { encoding: 'utf8', input });
+  assert.equal(ran.status, 0, `${exe} ${args.join(' ')}\n${ran.error ?? ''}${ran.stderr}`);
+  return ran.stdout;
+}
+
+function build() {
+  const at = (name) => path.join(workDir, name);
+  for (const core of ['emu8950', 'emuadpcm']) {
+    run('cc', ['-std=gnu11', '-O2', '-ffp-contract=off', '-c', '-o', at(`${core}.o`), path.join(HOST, `${core}.c`)]);
+  }
+  const chip = [at('emu8950.o'), at('emuadpcm.o')];
+  run('c++', ['-std=gnu++17', '-O2', ...WARNINGS, '-I', HOST, '-o', at('harness'), path.join(TESTS, 'device_harness.cpp'), ...chip]);
+  run('cc', ['-std=gnu11', '-O2', ...WARNINGS, '-I', HOST, '-o', at('reference'), path.join(TESTS, 'reference_render.c'), ...chip, '-lm']);
+  return { harness: at('harness'), reference: at('reference') };
+}
+const built = build();
+
+const samplesOf = (file) => {
+  const bytes = fs.readFileSync(file);
+  return new Int16Array(bytes.buffer, bytes.byteOffset, bytes.length / 2);
+};
+
+export const write = (cycle, address, value) => `w ${cycle} ${address} ${value}`;
+export const read = (cycle, address) => `r ${cycle} ${address}`;
+export const end = (cycle) => `e ${cycle}`;
+
+// { reads, high, dropped, pcm } after the script ran on the simulated bus.
+export function onBus(script, options = {}) {
+  const pcm = path.join(workDir, 'bus.pcm');
+  const args = Object.entries({ ...options, pcm }).flatMap(([name, value]) => [`--${name}`, String(value)]);
+  const lines = run(built.harness, args, `${script.join('\n')}\n`).trim().split('\n');
+  const [, high, dropped] = /^queue high (\d+) dropped (\d+)$/.exec(lines.pop());
+  return { reads: lines, high: Number(high), dropped: Number(dropped), pcm: samplesOf(pcm) };
+}
+
+// The samples emu8950 gives when each { sample, register, value } is written right at its sample.
+export function direct(writes, samples) {
+  const pcm = path.join(workDir, 'reference.pcm');
+  const script = writes.map((w) => `${w.sample} ${w.register} ${w.value}`).join('\n');
+  run(built.reference, [String(samples), pcm], `${script}\n`);
+  return samplesOf(pcm);
+}
