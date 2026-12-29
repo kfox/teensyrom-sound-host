@@ -12,5 +12,6 @@ runCoreTool(coreRoot(), 'build-firmware.mjs', [
   '--target', 'tr-plus',
   '--host-sketch', path.join(repo, 'SoundHost'),
   '--host-profile', 'standalone',
+  '--host-usbhost', '--host-usbhost-iso', '--host-code-kib', '96',
   ...process.argv.slice(2),
 ]);

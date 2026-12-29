@@ -2,7 +2,8 @@
 //
 // The sound host: a TeensyROM+ extension host that answers as a Commodore Sound
 // Expander. It maps no cartridge ROM, so the C64 starts to BASIC and loads its
-// software from a drive. The menu button goes back to the TeensyROM menu.
+// software from a drive. The sound goes to a USB audio device on the USB host
+// port. The menu button goes back to the TeensyROM menu.
 
 #include <SD.h>
 #include <EEPROM.h>
@@ -14,8 +15,10 @@
 #include "Common/MachineDetect.h"
 #include "Common/VMHostABI.h"
 #include "Common/VMFail.h"
+#include "AudioOutput.h"
 #include "SfxDevice.h"
 #include "SfxRenderer.h"
+#include "UsbAudioOut.h"
 
 // The shared minimal sources declare these extern and expect one definition.
 uint8_t RAM_Image[RAM_ImageSize];
@@ -40,6 +43,16 @@ extern "C" uint32_t set_arm_clock(uint32_t frequency);
 
 SfxDevice Sfx;
 SfxRenderer Renderer;
+AudioOutput Output;
+
+static void FillAudioPacket(void *Context, uint8_t *Packet, uint32_t Bytes)
+{
+   static_cast<StereoRing *>(Context)->readPacket(Packet, Bytes / 4);
+}
+
+USBHost UsbHost;
+USBHub Hubs[] = { UsbHost, UsbHost };
+UsbAudioOut Dongle(UsbHost, FillAudioPacket, &Output.Ring);
 
 FASTRUN void IO2Hndlr_SoundExpander(uint8_t Address, bool R_Wn)
 {
@@ -77,10 +90,13 @@ FLASHMEM void ReturnToMenu(uint32_t Detail)
    while (true) ;
 }
 
-// The menu prints this as the host's return detail: writes dropped, then the queue's high-water mark.
-FLASHMEM uint32_t QueueReport()
+// The menu prints this in hex as the host's return detail, $WWAAAQQQ: writes lost, gaps in the audio,
+// and the most writes that ever waited to be rendered.
+FLASHMEM uint32_t PlaybackReport()
 {
-   return min(Sfx.Writes.dropped(), 0xFFFFul) << 16 | Sfx.Writes.highWater();
+   const iso_out_stats_t Usb = iso_out_stats();
+   const uint32_t Gaps = Output.Ring.underruns() + Usb.errors + Usb.missed;
+   return min(Sfx.Writes.dropped(), 0xFFul) << 24 | min(Gaps, 0xFFFul) << 12 | Sfx.Writes.highWater();
 }
 
 FLASHMEM void SetupPins()
@@ -141,6 +157,8 @@ FLASHMEM void setup()
    AttachBus();
    if (TimeVideoStdAtBoot() != 0xff) SetVideoStdDMATiming(MeasuredVidStd);
    if (!Renderer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT)) ReturnToMenu(DetailOutOfMemory);
+   Output.begin();
+   UsbHost.begin();
    ReleaseC64();
 }
 
@@ -148,9 +166,12 @@ void loop()
 {
    static int16_t Block[SfxRenderer::BlockSamples];
 
-   if (BtnPressed) ReturnToMenu(QueueReport());
+   if (BtnPressed) ReturnToMenu(PlaybackReport());
    FollowVideoStd();
-   if (Renderer.blockIsDue(ARM_DWT_CYCCNT)) Renderer.renderBlock(Sfx.Writes, Block);
+   UsbHost.Task();
+   if (!Renderer.blockIsDue(ARM_DWT_CYCCNT)) return;
+   Renderer.renderBlock(Sfx.Writes, Block);
+   Output.write(Block);
 }
 
 // MinimalBoot.ino, which this sketch replaces, is where the shared minimal sources find these.

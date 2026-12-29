@@ -18,8 +18,10 @@ before changing anything in `SoundHost/`.
 
 - **`SfxDevice.h`, `OplTimers.h` and `SfxWriteQueue.h` run on every bus cycle**, about
   1 µs. No flash, no SD, no USB, no loops.
-- **The host's code is limited to 64 KiB of ITCM.** Mark thread-mode code that runs once
-  `FLASHMEM`. `--host-code-kib 96` raises the limit.
+- **The host's code is limited to 96 KiB of ITCM.** Mark thread-mode code that runs once
+  `FLASHMEM`.
+- **`StereoRing::readPacket()` runs in the USB host interrupt**, once a millisecond. No flash,
+  no SD.
 - **The vendored emu8950 files stay as released.** Update them as a set, with the commit
   named in the README.
 - **A changed golden hash means the sound changed.** Say why in the commit that changes it.
