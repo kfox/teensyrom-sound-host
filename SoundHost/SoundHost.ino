@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MIT
 //
 // The sound host: a TeensyROM+ extension host that answers as a Commodore Sound
-// Expander. It maps no cartridge ROM, so the C64 starts to BASIC and loads its
-// software from a drive. The sound goes to a USB audio device on the USB host
-// port. The menu button goes back to the TeensyROM menu.
+// Expander, or plays what the C64 writes to its SID. It maps no cartridge ROM,
+// so the C64 starts to BASIC and loads its software from a drive. The sound goes
+// to a USB audio device on the USB host port. The menu button goes back to the
+// TeensyROM menu.
 
 #include <SD.h>
 #include <EEPROM.h>
@@ -15,9 +16,13 @@
 #include "Common/MachineDetect.h"
 #include "Common/VMHostABI.h"
 #include "Common/VMFail.h"
+#include "Common/VMRegistry.h"
+#include "Common/WriteSnoop.h"
 #include "AudioOutput.h"
+#include "Engine.h"
 #include "SfxDevice.h"
 #include "SfxRenderer.h"
+#include "SidRenderer.h"
 #include "UsbAudioOut.h"
 
 // The shared minimal sources declare these extern and expect one definition.
@@ -38,11 +43,17 @@ const VmHostId vmHostId = { VM_HOSTID_MAGIC, VM_ABI, 0, 0, "SoundHost", VM_HOST_
 static constexpr uint32_t CpuHz = 816000000;   // what the main firmware runs at
 static constexpr uint8_t PHI2InterruptPriority = 16;
 static constexpr uint32_t DetailOutOfMemory = 0xFFFFFFFF;
+static constexpr uint32_t DetailNoLaunchRecord = 0xFFFFFFFE;
+static constexpr uint16_t SidFirst = 0xD400, SidLast = 0xD41F;
+static_assert(CpuHz % SidRenderer::SampleRate == 0, "SidRenderer counts whole CPU cycles per sample");
 
 extern "C" uint32_t set_arm_clock(uint32_t frequency);
 
 SfxDevice Sfx;
-SfxRenderer Renderer;
+SfxRenderer SfxPlayer;
+WriteSnoop<> SidWrites;
+SidRenderer SidPlayer;
+Engine Playing = Engine::SoundExpander;
 AudioOutput Output;
 
 static void FillAudioPacket(void *Context, uint8_t *Packet, uint32_t Bytes)
@@ -80,6 +91,11 @@ stcIOHandlers IOHndlr_SoundExpander =
    CycleHndlr_SoundExpander,
 };
 
+FASTRUN void SnoopSid(uint16_t Address, bool R_Wn)
+{
+   if (!R_Wn && SidWrites.watches(Address)) SidWrites.push({StartCycCnt, Address, DataPortWaitRead()});
+}
+
 FLASHMEM void ReturnToMenu(uint32_t Detail)
 {
    SetResetAssert;
@@ -96,7 +112,10 @@ FLASHMEM uint32_t PlaybackReport()
 {
    const iso_out_stats_t Usb = iso_out_stats();
    const uint32_t Gaps = Output.Ring.underruns() + Usb.errors + Usb.missed;
-   return min(Sfx.Writes.dropped(), 0xFFul) << 24 | min(Gaps, 0xFFFul) << 12 | Sfx.Writes.highWater();
+   const bool Sid = Playing != Engine::SoundExpander;
+   const uint32_t Lost = Sid ? SidWrites.dropped() : Sfx.Writes.dropped();
+   const uint32_t MostWaiting = Sid ? SidWrites.highWater() : Sfx.Writes.highWater();
+   return min(Lost, 0xFFul) << 24 | min(Gaps, 0xFFFul) << 12 | MostWaiting;
 }
 
 FLASHMEM void SetupPins()
@@ -128,9 +147,27 @@ FLASHMEM bool LaunchedAsHost()
    return ReadButton != 0 && vm_eep_layout_ok(Magic) && strcmp(Marker, VM_HOST_MARKER) == 0;
 }
 
+FLASHMEM Engine LaunchedEngine()
+{
+   static VmLaunchRecord Launch;
+   if (!SD.begin(BUILTIN_SDCARD) || !VmRegistry::consume(Launch)) ReturnToMenu(DetailNoLaunchRecord);
+   return engineFor(Launch.content);
+}
+
+FLASHMEM void ConnectSoundExpander()
+{
+   Sfx.begin(F_CPU_ACTUAL);
+   IOHandler[IOH_None] = &IOHndlr_SoundExpander;
+}
+
+FLASHMEM void ConnectSid()
+{
+   SidWrites.watch(SidFirst, SidLast);
+   fBusSnoopLate = &SnoopSid;
+}
+
 FLASHMEM void AttachBus()
 {
-   IOHandler[IOH_None] = &IOHndlr_SoundExpander;
    CurrentIOHandler = IOH_None;
    attachInterrupt(digitalPinToInterrupt(Menu_Btn_In_PIN), isrButton, FALLING);
    attachInterrupt(digitalPinToInterrupt(PHI2_PIN), isrPHI2, RISING);
@@ -145,6 +182,16 @@ FLASHMEM void ReleaseC64()
    BtnPressed = false;
 }
 
+FLASHMEM void StartPlayer()
+{
+   if (Playing == Engine::SoundExpander)
+   {
+      if (!SfxPlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT)) ReturnToMenu(DetailOutOfMemory);
+      return;
+   }
+   SidPlayer.begin(Playing == Engine::Sid8580 ? reSID::MOS8580 : reSID::MOS6581, F_CPU_ACTUAL, ARM_DWT_CYCCNT);
+}
+
 FLASHMEM void setup()
 {
    set_arm_clock(CpuHz);
@@ -153,25 +200,43 @@ FLASHMEM void setup()
    if (!LaunchedAsHost()) runMainTRApp();
    EEPROM.write(VM_EEP_BOOTIND_ADDR, VM_BOOT_SKIP_MIN);   // or a power cycle from here skips the user's autolaunch
 
-   Sfx.begin(F_CPU_ACTUAL);
+   Playing = LaunchedEngine();
+   if (Playing == Engine::SoundExpander) ConnectSoundExpander();
+   else ConnectSid();
    AttachBus();
    if (TimeVideoStdAtBoot() != 0xff) SetVideoStdDMATiming(MeasuredVidStd);
-   if (!Renderer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT)) ReturnToMenu(DetailOutOfMemory);
+   StartPlayer();
    Output.begin();
    UsbHost.begin();
    ReleaseC64();
 }
 
-void loop()
+void PlaySoundExpander()
 {
    static int16_t Block[SfxRenderer::BlockSamples];
 
+   if (!SfxPlayer.blockIsDue(ARM_DWT_CYCCNT)) return;
+   SfxPlayer.renderBlock(Sfx.Writes, Block);
+   Output.write(Block);
+}
+
+void PlaySid()
+{
+   static int16_t Block[SidRenderer::BlockSamples];
+
+   if (!SidPlayer.blockIsDue(ARM_DWT_CYCCNT)) return;
+   SidPlayer.setBusHz(MeasuredVidStd == 0 ? SidRenderer::PalHz : SidRenderer::NtscHz);
+   SidPlayer.renderBlock(SidWrites, Block);
+   for (const int16_t Sample : Block) Output.Ring.put(Sample);
+}
+
+void loop()
+{
    if (BtnPressed) ReturnToMenu(PlaybackReport());
    FollowVideoStd();
    UsbHost.Task();
-   if (!Renderer.blockIsDue(ARM_DWT_CYCCNT)) return;
-   Renderer.renderBlock(Sfx.Writes, Block);
-   Output.write(Block);
+   if (Playing == Engine::SoundExpander) PlaySoundExpander();
+   else PlaySid();
 }
 
 // MinimalBoot.ino, which this sketch replaces, is where the shared minimal sources find these.

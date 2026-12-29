@@ -1,0 +1,14 @@
+reSID 0.16, a MOS6581/8580 SID emulator engine by Dag Lem
+https://github.com/daglem/reSID, commit 03e31bcbcd59b754a5e5068110316b8731412a47
+GNU General Public License, version 2 or later: see LICENSE.reSID
+
+The files are envelope, extfilt, filter, pot, sid, voice and wave (.cpp and .h), wave6581_*.cpp,
+wave8580_*.cpp, siddefs.h and spline.h.
+
+Changes, made with tools/fetch_resid.py from Wes Biggs's teensyrom-snoop:
+
+- .cc files are named .cpp, which the Arduino build compiles. version.cc is left out.
+- The combined-waveform tables hold bytes instead of ints, and stay in flash.
+- SID::set_sampling_parameters() refuses the resampling methods, and their setup is cut: it would
+  link log() and other large library functions.
+- Everything is in namespace reSID.

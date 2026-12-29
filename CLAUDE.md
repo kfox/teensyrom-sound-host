@@ -24,6 +24,9 @@ before changing anything in `SoundHost/`.
   no SD.
 - **The vendored emu8950 files stay as released.** Update them as a set, with the commit
   named in the README.
+- **A change to reSID's files goes into `SoundHost/README.reSID`** in the same commit, as its
+  license asks.
+- **`SnoopSid()` in `SoundHost.ino` runs on every bus cycle** when the SID plays.
 - **A changed golden hash means the sound changed.** Say why in the commit that changes it.
 - **Core changes go to the TeensyROM repository.** Update `CORE_PIN` here in the commit
   that needs them.

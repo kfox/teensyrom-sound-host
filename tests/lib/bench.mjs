@@ -35,7 +35,10 @@ function build() {
     '-o', at('audio'), path.join(TESTS, 'audio_harness.cpp')]);
   run('c++', ['-std=gnu++17', '-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', ...WARNINGS, '-I', HOST,
     '-I', path.join(TESTS, 'stubs'), '-o', at('usb'), path.join(TESTS, 'usb_harness.cpp'), path.join(HOST, 'UsbAudioOut.cpp')]);
-  return { harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
+  const resid = fs.readdirSync(HOST).filter((name) => /^(envelope|extfilt|filter|pot|sid|voice|wave.*)\.cpp$/.test(name));
+  run('c++', ['-std=gnu++17', '-O2', '-ffp-contract=off', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-I', HOST,
+    '-o', at('sid'), path.join(TESTS, 'sid_harness.cpp'), ...resid.map((name) => path.join(HOST, name))]);
+  return { sid: at('sid'), harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
 }
 const built = build();
 
@@ -83,3 +86,13 @@ export const describeAudio = (bytes) => run(built.audio, ['describe'], hex(bytes
 // The requests that devices plugged in one after another get, and the starts and stops of their streams.
 export const plugIn = (devices, { loudest = 0, refused = [], unplugAfter = 0 } = {}) =>
   run(built.usb, [String(loudest), refused.join(), String(unplugAfter)], devices.map(hex).join('')).trim().split('\n');
+
+export const enginesFor = (paths) => run(built.sid, ['engine', ...paths]).trim().split('\n');
+
+// 48 kHz samples of a script of { cycle, address, value }: from the host's renderer, or from reSID clocked by bus cycles.
+export function sid(script, { how = 'play', model = 6581, busHz = BUS_HZ, firstStamp = 0, renderEvery = 1 } = {}) {
+  const pcm = path.join(workDir, 'sid.pcm');
+  const lines = script.map((w) => `${w.cycle} ${w.address} ${w.value}\n`).join('');
+  run(built.sid, [how, model, busHz, firstStamp, renderEvery, pcm].map(String), lines);
+  return samplesOf(pcm);
+}

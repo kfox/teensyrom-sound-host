@@ -1,8 +1,11 @@
 # TeensyROM Sound Host
 
 A [Host Extension](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/TR_Host_Extensions.md)
-for the TeensyROM+ that answers as a Commodore Sound Expander, the YM3526 FM sound
-cartridge. The FM chip runs on the TeensyROM+, in [emu8950](https://github.com/digital-sound-antiques/emu8950).
+for the TeensyROM+ that plays one of two sound chips, chosen when you start it:
+
+- the YM3526 of a Commodore Sound Expander, the FM sound cartridge, in
+  [emu8950](https://github.com/digital-sound-antiques/emu8950)
+- the C64's own SID, a 6581 or an 8580, in [reSID](https://github.com/daglem/reSID)
 
 The sound comes out of a USB audio dongle plugged into the TeensyROM+'s USB host port.
 
@@ -13,7 +16,16 @@ most USB-C and USB-A headphone adapters. It can sit behind a USB hub, and be plu
 out at any time. The host unmutes it and sets its volume to 0 dB. A device that only offers
 an asynchronous endpoint, as some high-end DACs do, is not used.
 
-## What it answers
+## The SID
+
+The host listens to what the C64 writes to `$D400`-`$D41F` and plays it on reSID. The C64's
+own SID plays as well, and answers all reads. Two kinds of write differ from the real chip:
+
+- Writes to the RAM under the SID are played too: on the bus they look the same.
+- Writes to the SID's mirrors above `$D41F` are not played, so a stereo tune's second SID
+  is not heard.
+
+## What the Sound Expander answers
 
 | Address | Access | What |
 |---|---|---|
@@ -33,8 +45,16 @@ You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
 1. Copy the `.TRH` file and the `VMS` folder to the SD card.
 2. Select the `.TRH` file in the TeensyROM menu to install it. It replaces any other
    installed extension.
-3. Put a file with the extension `.sfx` on the SD card, with anything in it, and select
-   it. The C64 restarts to BASIC with the Sound Expander in place. A C128 restarts in
+3. Put a file for each chip you want on the SD card. Only the name matters, not what is in
+   the file:
+
+   | File | Chip |
+   |---|---|
+   | any name ending in `.sfx` | Sound Expander |
+   | any name ending in `.rsd` | SID 6581 |
+   | the same, with `8580` in the name, such as `8580.rsd` | SID 8580 |
+
+4. Select one. The C64 restarts to BASIC with that chip in place. A C128 restarts in
    128 mode: enter `GO64` for C64 software.
 
 Load your software from a drive. The TeensyROM menu button goes back to the menu, which
@@ -46,6 +66,9 @@ are:
 | 3 | the most writes that ever waited to be rendered |
 | 3 | gaps in the audio: times the sound ran dry, and packets lost |
 | 2 | writes lost |
+
+Two details mean that the host could not start: `FFFFFFFE` when it could not read
+`/VMS/launch.vml` from the SD card, and `FFFFFFFF` when it ran out of memory.
 
 ## Building
 
@@ -64,13 +87,22 @@ npm run build:launcher -- --out build          # the VMS folder; also needs ACME
 
 | Path | What |
 |---|---|
-| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h` and `SfxWriteQueue.h` run in the bus interrupt, `SfxRenderer.h`, `Resampler.h` and `AudioOutput.h` in `loop()`. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
+| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h` and `SfxWriteQueue.h` run in the bus interrupt, `SfxRenderer.h`, `SidRenderer.h`, `Resampler.h` and `AudioOutput.h` in `loop()`. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
 | `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, and the audio output |
 | `tools/` | Wrappers around the core's build |
 
 ## License
 
-MIT, see [LICENSE.md](LICENSE.md). `emu8950` and `emuadpcm` are MIT, from emu8950 1.2.5
-(commit `9948248`), under [SoundHost/LICENSE.emu8950](SoundHost/LICENSE.emu8950).
-`UsbAudioOut.*`, `UsbAudioDescriptors.h` and `StereoRing.h` are adapted from
-[teensyrom-snoop](https://github.com/wesbiggs/teensyrom-snoop) by Wes Biggs, also MIT.
+The host's own code is MIT, see [LICENSE.md](LICENSE.md), except `SidRenderer.h` and
+`tests/sid_harness.cpp`. Those two and reSID are under the GNU General Public License,
+version 2 or later, [SoundHost/LICENSE.reSID](SoundHost/LICENSE.reSID). **A built host
+contains reSID, so the `.TRH` as a whole is under the GPL:** whoever passes one on also has
+to offer its source.
+
+- **reSID** 0.16 by Dag Lem: [SoundHost/README.reSID](SoundHost/README.reSID) names the files,
+  the commit and the changes.
+- **`emu8950` and `emuadpcm`** are MIT, from emu8950 1.2.5 (commit `9948248`), under
+  [SoundHost/LICENSE.emu8950](SoundHost/LICENSE.emu8950).
+- **From [teensyrom-snoop](https://github.com/wesbiggs/teensyrom-snoop)** by Wes Biggs, MIT:
+  `UsbAudioOut.*`, `UsbAudioDescriptors.h` and `StereoRing.h` are adapted from it, and reSID's
+  adaptation to the Teensy and the way `SidRenderer.h` drives it come from there.
