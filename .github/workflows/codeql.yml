@@ -29,11 +29,21 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # CodeQL reads no .ino file, and most of the headers are reached only through the sketch.
+      # The macros are the Teensy core's, which is not here to define them.
+      - name: Put the sketch in the scan
+        if: matrix.language == 'c-cpp'
+        run: printf '%s\n' '#define FASTRUN' '#define FLASHMEM' '#include "SoundHost.ino"' > SoundHost/codeql.cpp
+
       - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
+          # The test programs read and write only what `npm test` hands them.
+          config: |
+            paths-ignore:
+              - tests
 
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
