@@ -8,4 +8,4 @@ Only the latest release is supported. This is a hobby project, so fixes come on 
 schedule.
 
 The host opens no network connection. What it reads from outside is the USB descriptors of the
-device on its host port, and what the C64 writes to it.
+device on its host port, the files on the SD card, and what the C64 writes to it.
