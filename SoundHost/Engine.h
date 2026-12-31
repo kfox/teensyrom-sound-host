@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: MIT
+//
+// Which sound chip the host plays, from the file selected in the TeensyROM menu.
+#pragma once
+
+#include <string.h>
+#include <strings.h>
+
+enum class Engine { SoundExpander, Sid6581, Sid8580 };
+
+// The path is empty when the host was started from the launcher package's own cartridge.
+inline Engine engineFor(const char *Path)
+{
+   const char *Slash = strrchr(Path, '/');
+   const char *Name = Slash ? Slash + 1 : Path;
+   const char *Extension = strrchr(Name, '.');
+   if (!Extension || strcasecmp(Extension, ".rsd")) return Engine::SoundExpander;
+   return strstr(Name, "8580") ? Engine::Sid8580 : Engine::Sid6581;
+}

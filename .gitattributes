@@ -1,3 +1,12 @@
 SoundHost/emu8950.* linguist-vendored
 SoundHost/emuadpcm.* linguist-vendored
 *.dro binary
+SoundHost/envelope.* linguist-vendored
+SoundHost/extfilt.* linguist-vendored
+SoundHost/filter.* linguist-vendored
+SoundHost/pot.* linguist-vendored
+SoundHost/sid.* linguist-vendored
+SoundHost/siddefs.h linguist-vendored
+SoundHost/spline.h linguist-vendored
+SoundHost/voice.* linguist-vendored
+SoundHost/wave*.* linguist-vendored
