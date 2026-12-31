@@ -11,6 +11,11 @@ for the TeensyROM+ that plays one of these sound chips, chosen when you start it
 
 The sound comes out of a USB audio dongle plugged into the TeensyROM+'s USB host port.
 
+![The TeensyROM+ flash, with the sound host in the extension slot and the three engines inside it](docs/memory-map.svg)
+
+The host has its own slot in the TeensyROM+'s flash, beside the TeensyROM firmware. Selecting
+one of its files in the menu starts the host in place of the firmware, with the RAM to itself.
+
 ## The dongle
 
 Any USB Audio Class 1 device that plays 16-bit stereo at 48 kHz should do, which covers
