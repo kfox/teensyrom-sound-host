@@ -6,7 +6,7 @@
 #include <string.h>
 #include <strings.h>
 
-enum class Engine { SoundExpander, Sid6581, Sid8580 };
+enum class Engine { SoundExpander, Sid6581, Sid8580, MagicVoice };
 
 // The path is empty when the host was started from the launcher package's own cartridge.
 inline Engine engineFor(const char *Path)
@@ -14,6 +14,7 @@ inline Engine engineFor(const char *Path)
    const char *Slash = strrchr(Path, '/');
    const char *Name = Slash ? Slash + 1 : Path;
    const char *Extension = strrchr(Name, '.');
+   if (Extension && !strcasecmp(Extension, ".mgv")) return Engine::MagicVoice;
    if (!Extension || strcasecmp(Extension, ".rsd")) return Engine::SoundExpander;
    return strstr(Name, "8580") ? Engine::Sid8580 : Engine::Sid6581;
 }

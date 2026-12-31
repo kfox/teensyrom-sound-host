@@ -90,8 +90,13 @@ static int engines(int Count, char **Paths)
 {
    for (int Num = 0; Num < Count; Num++)
    {
-      const Engine Picked = engineFor(Paths[Num]);
-      puts(Picked == Engine::SoundExpander ? "sfx" : Picked == Engine::Sid8580 ? "8580" : "6581");
+      switch (engineFor(Paths[Num]))
+      {
+         case Engine::SoundExpander: puts("sfx"); break;
+         case Engine::Sid6581: puts("6581"); break;
+         case Engine::Sid8580: puts("8580"); break;
+         case Engine::MagicVoice: puts("mgv"); break;
+      }
    }
    return 0;
 }

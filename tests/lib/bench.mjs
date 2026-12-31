@@ -38,7 +38,9 @@ function build() {
   const resid = fs.readdirSync(HOST).filter((name) => /^(envelope|extfilt|filter|pot|sid|voice|wave.*)\.cpp$/.test(name));
   run('c++', ['-std=gnu++17', '-O2', '-ffp-contract=off', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-I', HOST,
     '-o', at('sid'), path.join(TESTS, 'sid_harness.cpp'), ...resid.map((name) => path.join(HOST, name))]);
-  return { sid: at('sid'), harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
+  run('c++', ['-std=gnu++17', '-O2', '-ffp-contract=off', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', ...WARNINGS, '-I', HOST,
+    '-o', at('voice'), path.join(TESTS, 'voice_harness.cpp')]);
+  return { voice: at('voice'), sid: at('sid'), harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
 }
 const built = build();
 
@@ -86,6 +88,15 @@ export const describeAudio = (bytes) => run(built.audio, ['describe'], hex(bytes
 // The requests that devices plugged in one after another get, and the starts and stops of their streams.
 export const plugIn = (devices, { loudest = 0, refused = [], unplugAfter = 0 } = {}) =>
   run(built.usb, [String(loudest), refused.join(), String(unplugAfter)], devices.map(hex).join('')).trim().split('\n');
+
+// { answers, pcm }: what the Magic Voice answered to the script, and its 48 kHz samples.
+export function magicVoice(script, { renderEvery = 1, firstStamp = 0 } = {}) {
+  const pcm = path.join(workDir, 'voice.pcm');
+  const cycle = (line) => Number(line.split(' ')[1]);
+  const inOrder = [...script].sort((a, b) => cycle(a) - cycle(b));
+  const answers = run(built.voice, [renderEvery, firstStamp, pcm].map(String), `${inOrder.join('\n')}\n`).trim();
+  return { answers: answers ? answers.split('\n') : [], pcm: samplesOf(pcm) };
+}
 
 export const enginesFor = (paths) => run(built.sid, ['engine', ...paths]).trim().split('\n');
 
