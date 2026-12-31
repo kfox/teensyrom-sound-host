@@ -30,7 +30,8 @@ of IO2, and all of IO1, alone. The chip keeps its state through a C64 reset.
 
 You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
 
-1. Copy the `.TRH` file and the `VMS` folder to the SD card.
+1. Copy the `.TRH` file and the `VMS` folder from a
+   [release](https://github.com/kfox/teensyrom-sound-host/releases) to the SD card.
 2. Select the `.TRH` file in the TeensyROM menu to install it. It replaces any other
    installed extension.
 3. Put a file with the extension `.sfx` on the SD card, with anything in it, and select
@@ -67,6 +68,10 @@ npm run build:launcher -- --out build          # the VMS folder; also needs ACME
 | `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h` and `SfxWriteQueue.h` run in the bus interrupt, `SfxRenderer.h`, `Resampler.h` and `AudioOutput.h` in `loop()`. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
 | `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, and the audio output |
 | `tools/` | Wrappers around the core's build |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for security problems.
 
 ## License
 

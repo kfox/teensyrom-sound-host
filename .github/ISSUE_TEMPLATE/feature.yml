@@ -1,0 +1,20 @@
+name: Feature request
+description: Suggest another sound chip or cartridge, or a change to one of these.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like the sound host to do?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Which software would use it?
+      description: Titles that need it, and whether you own the original hardware to compare with.
+  - type: textarea
+    id: references
+    attributes:
+      label: References
+      description: Manuals, schematics, or an emulator that already has it, with its license.
