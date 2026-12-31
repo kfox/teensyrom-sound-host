@@ -31,7 +31,11 @@ function build() {
   const chip = [at('emu8950.o'), at('emuadpcm.o')];
   run('c++', ['-std=gnu++17', '-O2', ...WARNINGS, '-I', HOST, '-o', at('harness'), path.join(TESTS, 'device_harness.cpp'), ...chip]);
   run('cc', ['-std=gnu11', '-O2', ...WARNINGS, '-I', HOST, '-o', at('reference'), path.join(TESTS, 'reference_render.c'), ...chip, '-lm']);
-  return { harness: at('harness'), reference: at('reference') };
+  run('c++', ['-std=gnu++17', '-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', ...WARNINGS, '-I', HOST,
+    '-o', at('audio'), path.join(TESTS, 'audio_harness.cpp')]);
+  run('c++', ['-std=gnu++17', '-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', ...WARNINGS, '-I', HOST,
+    '-I', path.join(TESTS, 'stubs'), '-o', at('usb'), path.join(TESTS, 'usb_harness.cpp'), path.join(HOST, 'UsbAudioOut.cpp')]);
+  return { harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
 }
 const built = build();
 
@@ -60,3 +64,22 @@ export function direct(writes, samples) {
   run(built.reference, [String(samples), pcm], `${script}\n`);
   return samplesOf(pcm);
 }
+
+// 16-bit samples at the chip's rate, converted to 48 kHz.
+export function resample(samples) {
+  const [from, to] = ['chip.pcm', 'usb.pcm'].map((name) => path.join(workDir, name));
+  fs.writeFileSync(from, samples);
+  run(built.audio, ['resample', from, to]);
+  return samplesOf(to);
+}
+
+export const onRing = (script) => run(built.audio, ['ring'], `${script.join('\n')}\n`).trimEnd().split('\n')
+  .map((line) => line.split(' ').map(Number));
+
+const hex = (bytes) => `${bytes.map((byte) => byte.toString(16)).join(' ')}\n`;
+
+export const describeAudio = (bytes) => run(built.audio, ['describe'], hex(bytes)).trim();
+
+// The requests that devices plugged in one after another get, and the starts and stops of their streams.
+export const plugIn = (devices, { loudest = 0, refused = [], unplugAfter = 0 } = {}) =>
+  run(built.usb, [String(loudest), refused.join(), String(unplugAfter)], devices.map(hex).join('')).trim().split('\n');

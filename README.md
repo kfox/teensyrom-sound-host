@@ -4,8 +4,14 @@ A [Host Extension](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs
 for the TeensyROM+ that answers as a Commodore Sound Expander, the YM3526 FM sound
 cartridge. The FM chip runs on the TeensyROM+, in [emu8950](https://github.com/digital-sound-antiques/emu8950).
 
-**There is no audio output yet.** The host takes every register write and renders the
-samples, then discards them.
+The sound comes out of a USB audio dongle plugged into the TeensyROM+'s USB host port.
+
+## The dongle
+
+Any USB Audio Class 1 device that plays 16-bit stereo at 48 kHz should do, which covers
+most USB-C and USB-A headphone adapters. It can sit behind a USB hub, and be plugged in or
+out at any time. The host unmutes it and sets its volume to 0 dB. A device that only offers
+an asynchronous endpoint, as some high-end DACs do, is not used.
 
 ## What it answers
 
@@ -32,8 +38,14 @@ You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
    128 mode: enter `GO64` for C64 software.
 
 Load your software from a drive. The TeensyROM menu button goes back to the menu, which
-shows `extension host returned ($50/$<detail>)`. The low four hex digits of the detail are
-the most writes that ever waited to be rendered; any digits above them count writes lost.
+shows `extension host returned ($50/$<detail>)`. Read from the right, the detail's hex digits
+are:
+
+| Digits | What |
+|---|---|
+| 3 | the most writes that ever waited to be rendered |
+| 3 | gaps in the audio: times the sound ran dry, and packets lost |
+| 2 | writes lost |
 
 ## Building
 
@@ -52,11 +64,13 @@ npm run build:launcher -- --out build          # the VMS folder; also needs ACME
 
 | Path | What |
 |---|---|
-| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h` and `SfxWriteQueue.h` run in the bus interrupt, `SfxRenderer.h` in `loop()`. |
-| `tests/` | The device and renderer on a simulated C64 bus, and DRO traces checked against golden renders |
+| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h` and `SfxWriteQueue.h` run in the bus interrupt, `SfxRenderer.h`, `Resampler.h` and `AudioOutput.h` in `loop()`. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
+| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, and the audio output |
 | `tools/` | Wrappers around the core's build |
 
 ## License
 
 MIT, see [LICENSE.md](LICENSE.md). `emu8950` and `emuadpcm` are MIT, from emu8950 1.2.5
 (commit `9948248`), under [SoundHost/LICENSE.emu8950](SoundHost/LICENSE.emu8950).
+`UsbAudioOut.*`, `UsbAudioDescriptors.h` and `StereoRing.h` are adapted from
+[teensyrom-snoop](https://github.com/wesbiggs/teensyrom-snoop) by Wes Biggs, also MIT.
