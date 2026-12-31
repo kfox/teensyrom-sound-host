@@ -1,0 +1,57 @@
+name: Build the sound host
+description: Builds the .TRH and the VMS folder into out/, from the checkout in sound-host/
+
+inputs:
+  core:
+    description: The TeensyROM commit or branch to build against. Empty means the one in CORE_PIN.
+    default: ''
+  tag:
+    description: A name for the version string and the file name. Empty means none.
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Choose the core commit
+      id: core
+      shell: bash
+      env:
+        CORE: ${{ inputs.core }}
+      run: echo "ref=${CORE:-$(cat sound-host/CORE_PIN)}" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: SensoriumEmbedded/TeensyROM
+        ref: ${{ steps.core.outputs.ref }}
+        path: core
+        persist-credentials: false
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version-file: sound-host/.nvmrc
+
+    - name: Install the toolchain
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y acme
+        CLI=$(cd core && node tools/install-arduino-cli.mjs)
+        if [ "$CLI" != arduino-cli ]; then
+          CLI_DIR=$(dirname "$CLI")
+          echo "$CLI_DIR" >> "$GITHUB_PATH"
+          export PATH="$CLI_DIR:$PATH"
+        fi
+        arduino-cli config init --additional-urls https://www.pjrc.com/teensy/package_teensy_index.json
+        arduino-cli core update-index
+        arduino-cli core install teensy:avr@1.61.0
+        arduino-cli lib install CRC32@2.0.1
+
+    - name: Build the host and the launcher package
+      shell: bash
+      working-directory: sound-host
+      env:
+        TR_CORE: ${{ github.workspace }}/core
+        TAG: ${{ inputs.tag }}
+      run: |
+        npm run build:host -- --out "$GITHUB_WORKSPACE/out" ${TAG:+--tag "$TAG"}
+        npm run build:launcher -- --out "$GITHUB_WORKSPACE/out"

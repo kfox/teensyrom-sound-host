@@ -1,0 +1,50 @@
+name: Bug report
+description: No sound, wrong sound, a crash, or a C64 that does not start.
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you heard or saw, and what you expected instead. Name the C64 software if there was any.
+    validations:
+      required: true
+  - type: input
+    id: file
+    attributes:
+      label: The file you selected
+      description: The one that starts the host from the TeensyROM menu.
+      placeholder: play.sfx
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: The sound host's version, from the name of its .TRH file, and the TeensyROM+ firmware's, from the menu.
+    validations:
+      required: true
+  - type: input
+    id: computer
+    attributes:
+      label: Computer
+      description: C64, C64C or C128, PAL or NTSC, and anything replaced inside it.
+      placeholder: C64C, PAL, 8580
+    validations:
+      required: true
+  - type: input
+    id: dongle
+    attributes:
+      label: USB audio dongle
+      description: Make and model, and whether a USB hub is in between. The USB ID helps most, if your computer shows it.
+    validations:
+      required: true
+  - type: input
+    id: detail
+    attributes:
+      label: The code in the menu
+      description: Press the TeensyROM menu button. The menu then shows "extension host returned ($50/$...)".
+  - type: textarea
+    id: more
+    attributes:
+      label: Recordings, photos, anything else
