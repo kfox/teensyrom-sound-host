@@ -1,13 +1,20 @@
 # TeensyROM Sound Host
 
 A [Host Extension](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/TR_Host_Extensions.md)
-for the TeensyROM+ that plays one of two sound chips, chosen when you start it:
+for the TeensyROM+ that plays one of these sound chips, chosen when you start it:
 
 - the YM3526 of a Commodore Sound Expander, the FM sound cartridge, in
   [emu8950](https://github.com/digital-sound-antiques/emu8950)
 - the C64's own SID, a 6581 or an 8580, in [reSID](https://github.com/daglem/reSID)
+- the T6721A of a Commodore Magic Voice, the speech cartridge, in a port of
+  [MAME](https://github.com/mamedev/mame)'s
 
 The sound comes out of a USB audio dongle plugged into the TeensyROM+'s USB host port.
+
+![The TeensyROM+ flash, with the sound host in the extension slot and the three engines inside it](docs/memory-map.svg)
+
+The host has its own slot in the TeensyROM+'s flash, beside the TeensyROM firmware. Selecting
+one of its files in the menu starts the host in place of the firmware, with the RAM to itself.
 
 ## The dongle
 
@@ -38,6 +45,20 @@ Each also answers 128 bytes higher. VICE has the same OPL ports and mirrors, and
 reads `$FF` at its keyboard ports, which repeat every 32 bytes. The host leaves the rest
 of IO2, and all of IO1, alone. The chip keeps its state through a C64 reset.
 
+## The Magic Voice
+
+The C64 starts through the module's own ROM, which adds `SAY`, `RATE`, `VOC` and `RDY` to
+BASIC:
+
+```
+SAY "COMMODORE"
+FOR I=0 TO 234:SAY I:NEXT
+```
+
+The ROM is not part of this project. Dump it from your module: 16384 bytes, chip 251476. The
+module answers at `$DF80`-`$DFFF`. Nothing can be plugged into its cartridge port yet, so games
+on cartridge do not speak. A C64 reset restarts the module too, as on the real one.
+
 ## Installing and starting
 
 You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
@@ -46,17 +67,19 @@ You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
    [release](https://github.com/kfox/teensyrom-sound-host/releases) to the SD card.
 2. Select the `.TRH` file in the TeensyROM menu to install it. It replaces any other
    installed extension.
-3. Put a file for each chip you want on the SD card. Only the name matters, not what is in
-   the file:
+3. Put a file for each chip you want on the SD card. Only the name of the first three
+   matters, not what is in them:
 
    | File | Chip |
    |---|---|
    | any name ending in `.sfx` | Sound Expander |
    | any name ending in `.rsd` | SID 6581 |
    | the same, with `8580` in the name, such as `8580.rsd` | SID 8580 |
+   | the Magic Voice's ROM, with a name ending in `.mgv` | Magic Voice |
 
-4. Select one. The C64 restarts to BASIC with that chip in place. A C128 restarts in
-   128 mode: enter `GO64` for C64 software.
+4. Select one. The C64 restarts to BASIC with that chip in place. With the Sound Expander or
+   a SID, a C128 restarts in 128 mode: enter `GO64` for C64 software. The Magic Voice has not
+   been tried on a C128.
 
 Load your software from a drive. The TeensyROM menu button goes back to the menu, which
 shows `extension host returned ($50/$<detail>)`. Read from the right, the detail's hex digits
@@ -68,8 +91,9 @@ are:
 | 3 | gaps in the audio: times the sound ran dry, and packets lost |
 | 2 | writes lost |
 
-Two details mean that the host could not start: `FFFFFFFE` when it could not read
-`/VMS/launch.vml` from the SD card, and `FFFFFFFF` when it ran out of memory.
+With the Magic Voice, the first and the last are always 0. Three details mean that the host
+could not start: `FFFFFFFD` when the `.mgv` file is not 16384 bytes long, `FFFFFFFE` when it
+could not read `/VMS/launch.vml` from the SD card, and `FFFFFFFF` when it ran out of memory.
 
 ## Building
 
@@ -88,8 +112,8 @@ npm run build:launcher -- --out build          # the VMS folder; also needs ACME
 
 | Path | What |
 |---|---|
-| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h` and `SfxWriteQueue.h` run in the bus interrupt, `SfxRenderer.h`, `SidRenderer.h`, `Resampler.h` and `AudioOutput.h` in `loop()`. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
-| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, and the audio output |
+| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h` and `MagicVoiceDevice.h` run in the bus interrupt, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h` joins the two for the Magic Voice. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
+| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, the SID, the Magic Voice, and the audio output |
 | `tools/` | Wrappers around the core's build |
 
 ## Contributing
@@ -98,8 +122,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for secur
 
 ## License
 
-The host's own code is MIT, see [LICENSE.md](LICENSE.md), except `SidRenderer.h` and
-`tests/sid_harness.cpp`. Those two and reSID are under the GNU General Public License,
+The host's own code is MIT, see [LICENSE.md](LICENSE.md), except `T6721a.h`, `SidRenderer.h`
+and `tests/sid_harness.cpp`. The last two and reSID are under the GNU General Public License,
 version 2 or later, [SoundHost/LICENSE.reSID](SoundHost/LICENSE.reSID). **A built host
 contains reSID, so the `.TRH` as a whole is under the GPL:** whoever passes one on also has
 to offer its source.
@@ -108,6 +132,8 @@ to offer its source.
   the commit and the changes.
 - **`emu8950` and `emuadpcm`** are MIT, from emu8950 1.2.5 (commit `9948248`), under
   [SoundHost/LICENSE.emu8950](SoundHost/LICENSE.emu8950).
+- **`T6721a.h`** is under the BSD 3-Clause License, [SoundHost/LICENSE.t6721a](SoundHost/LICENSE.t6721a):
+  it is ported from MAME's `t6721a.cpp` by Curt Coder.
 - **From [teensyrom-snoop](https://github.com/wesbiggs/teensyrom-snoop)** by Wes Biggs, MIT:
   `UsbAudioOut.*`, `UsbAudioDescriptors.h` and `StereoRing.h` are adapted from it, and reSID's
   adaptation to the Teensy and the way `SidRenderer.h` drives it come from there.

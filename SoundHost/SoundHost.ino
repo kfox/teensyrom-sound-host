@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 //
 // The sound host: a TeensyROM+ extension host that answers as a Commodore Sound
-// Expander, or plays what the C64 writes to its SID. It maps no cartridge ROM,
-// so the C64 starts to BASIC and loads its software from a drive. The sound goes
-// to a USB audio device on the USB host port. The menu button goes back to the
-// TeensyROM menu.
+// Expander or a Magic Voice, or plays what the C64 writes to its SID. The C64
+// starts to BASIC and loads its software from a drive. The sound goes to a USB
+// audio device on the USB host port. The menu button goes back to the TeensyROM
+// menu.
 
 #include <SD.h>
 #include <EEPROM.h>
@@ -20,10 +20,12 @@
 #include "Common/WriteSnoop.h"
 #include "AudioOutput.h"
 #include "Engine.h"
+#include "MagicVoiceDevice.h"
 #include "SfxDevice.h"
 #include "SfxRenderer.h"
 #include "SidRenderer.h"
 #include "UsbAudioOut.h"
+#include "VoiceRenderer.h"
 
 // The shared minimal sources declare these extern and expect one definition.
 uint8_t RAM_Image[RAM_ImageSize];
@@ -44,8 +46,10 @@ static constexpr uint32_t CpuHz = 816000000;   // what the main firmware runs at
 static constexpr uint8_t PHI2InterruptPriority = 16;
 static constexpr uint32_t DetailOutOfMemory = 0xFFFFFFFF;
 static constexpr uint32_t DetailNoLaunchRecord = 0xFFFFFFFE;
+static constexpr uint32_t DetailNoVoiceRom = 0xFFFFFFFD;
 static constexpr uint16_t SidFirst = 0xD400, SidLast = 0xD41F;
 static_assert(CpuHz % SidRenderer::SampleRate == 0, "SidRenderer counts whole CPU cycles per sample");
+static_assert(CpuHz % T6721a::SampleRate == 0, "VoiceRenderer counts whole CPU cycles per sample");
 
 extern "C" uint32_t set_arm_clock(uint32_t frequency);
 
@@ -53,6 +57,9 @@ SfxDevice Sfx;
 SfxRenderer SfxPlayer;
 WriteSnoop<> SidWrites;
 SidRenderer SidPlayer;
+MagicVoiceDevice Voice;
+uint8_t VoiceRom[MagicVoiceDevice::RomBytes];
+VoiceRenderer VoicePlayer;
 Engine Playing = Engine::SoundExpander;
 AudioOutput Output;
 
@@ -96,6 +103,64 @@ FASTRUN void SnoopSid(uint16_t Address, bool R_Wn)
    if (!R_Wn && SidWrites.watches(Address)) SidWrites.push({StartCycCnt, Address, DataPortWaitRead()});
 }
 
+// A read while BA is low is one the halted CPU repeats, or the VIC's. Answering the VIC would fight the
+// RAM for the bus, and a repeated $DF87 would find its interrupts already taken.
+#define CpuTakesThisRead GP9_BA(ReadGPIO9)
+
+FASTRUN bool MagicVoiceRom(uint16_t Address, bool R_Wn)
+{
+   if (!R_Wn || !MagicVoiceDevice::romAnswers(Address) || !CpuTakesThisRead) return false;
+   DataPortWriteWait(VoiceRom[MagicVoiceDevice::romOffset(Address)]);
+   return true;
+}
+
+FASTRUN void DriveMagicVoiceLines()
+{
+   if (Voice.exromIsLow()) SetExROMAssert;
+   else SetExROMDeassert;
+   if (Voice.gameIsLow())
+   {
+      SetGameAssert;
+      fBusSnoop = &MagicVoiceRom;
+   }
+   else
+   {
+      SetGameDeassert;
+      fBusSnoop = NULL;
+   }
+}
+
+FASTRUN void IO2Hndlr_MagicVoice(uint8_t Address, bool R_Wn)
+{
+   if (!MagicVoiceDevice::answers(Address)) return;
+   if (R_Wn)
+   {
+      if (CpuTakesThisRead) DataPortWriteWait(Voice.read(Address));
+      return;
+   }
+   Voice.write(Address, DataPortWaitRead());
+   DriveMagicVoiceLines();
+}
+
+FASTRUN void CycleHndlr_MagicVoice(bool R_Wn)
+{
+   Voice.busCycle();
+   if (Voice.nmiIsLow()) SetNMIAssert;
+   else SetNMIDeassert;
+}
+
+stcIOHandlers IOHndlr_MagicVoice =
+{
+   "Magic Voice",
+   NULL,
+   NULL,
+   IO2Hndlr_MagicVoice,
+   NULL,
+   NULL,
+   NULL,
+   CycleHndlr_MagicVoice,
+};
+
 FLASHMEM void ReturnToMenu(uint32_t Detail)
 {
    SetResetAssert;
@@ -112,9 +177,8 @@ FLASHMEM uint32_t PlaybackReport()
 {
    const iso_out_stats_t Usb = iso_out_stats();
    const uint32_t Gaps = Output.Ring.underruns() + Usb.errors + Usb.missed;
-   const bool Sid = Playing != Engine::SoundExpander;
-   const uint32_t Lost = Sid ? SidWrites.dropped() : Sfx.Writes.dropped();
-   const uint32_t MostWaiting = Sid ? SidWrites.highWater() : Sfx.Writes.highWater();
+   const uint32_t Lost = Sfx.Writes.dropped() + SidWrites.dropped();
+   const uint32_t MostWaiting = max(Sfx.Writes.highWater(), SidWrites.highWater());
    return min(Lost, 0xFFul) << 24 | min(Gaps, 0xFFFul) << 12 | MostWaiting;
 }
 
@@ -147,11 +211,11 @@ FLASHMEM bool LaunchedAsHost()
    return ReadButton != 0 && vm_eep_layout_ok(Magic) && strcmp(Marker, VM_HOST_MARKER) == 0;
 }
 
-FLASHMEM Engine LaunchedEngine()
+FLASHMEM const char *LaunchedFile()
 {
    static VmLaunchRecord Launch;
    if (!SD.begin(BUILTIN_SDCARD) || !VmRegistry::consume(Launch)) ReturnToMenu(DetailNoLaunchRecord);
-   return engineFor(Launch.content);
+   return Launch.content;
 }
 
 FLASHMEM void ConnectSoundExpander()
@@ -164,6 +228,26 @@ FLASHMEM void ConnectSid()
 {
    SidWrites.watch(SidFirst, SidLast);
    fBusSnoopLate = &SnoopSid;
+}
+
+FLASHMEM void ConnectMagicVoice(const char *RomPath)
+{
+   File Rom = SD.open(RomPath);
+   if (!Rom || Rom.size() != sizeof VoiceRom || Rom.read(VoiceRom, sizeof VoiceRom) != sizeof VoiceRom)
+      ReturnToMenu(DetailNoVoiceRom);
+   Voice.reset();
+   DriveMagicVoiceLines();
+   IOHandler[IOH_None] = &IOHndlr_MagicVoice;
+}
+
+FLASHMEM void Connect(const char *Launched)
+{
+   switch (Playing)
+   {
+      case Engine::SoundExpander: ConnectSoundExpander(); break;
+      case Engine::MagicVoice: ConnectMagicVoice(Launched); break;
+      default: ConnectSid(); break;
+   }
 }
 
 FLASHMEM void AttachBus()
@@ -184,12 +268,15 @@ FLASHMEM void ReleaseC64()
 
 FLASHMEM void StartPlayer()
 {
-   if (Playing == Engine::SoundExpander)
+   switch (Playing)
    {
-      if (!SfxPlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT)) ReturnToMenu(DetailOutOfMemory);
-      return;
+      case Engine::SoundExpander:
+         if (!SfxPlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT)) ReturnToMenu(DetailOutOfMemory);
+         break;
+      case Engine::Sid6581: SidPlayer.begin(reSID::MOS6581, F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
+      case Engine::Sid8580: SidPlayer.begin(reSID::MOS8580, F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
+      case Engine::MagicVoice: VoicePlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
    }
-   SidPlayer.begin(Playing == Engine::Sid8580 ? reSID::MOS8580 : reSID::MOS6581, F_CPU_ACTUAL, ARM_DWT_CYCCNT);
 }
 
 FLASHMEM void setup()
@@ -200,9 +287,9 @@ FLASHMEM void setup()
    if (!LaunchedAsHost()) runMainTRApp();
    EEPROM.write(VM_EEP_BOOTIND_ADDR, VM_BOOT_SKIP_MIN);   // or a power cycle from here skips the user's autolaunch
 
-   Playing = LaunchedEngine();
-   if (Playing == Engine::SoundExpander) ConnectSoundExpander();
-   else ConnectSid();
+   const char *Launched = LaunchedFile();
+   Playing = engineFor(Launched);
+   Connect(Launched);
    AttachBus();
    if (TimeVideoStdAtBoot() != 0xff) SetVideoStdDMATiming(MeasuredVidStd);
    StartPlayer();
@@ -230,13 +317,35 @@ void PlaySid()
    for (const int16_t Sample : Block) Output.Ring.put(Sample);
 }
 
+// The module's start-up code runs again when the C64 is reset from outside.
+void FollowC64Reset()
+{
+   if (digitalReadFast(BiDir_Reset_PIN)) return;
+   noInterrupts();
+   Voice.reset();
+   DriveMagicVoiceLines();
+   interrupts();
+   VoicePlayer.reset();
+}
+
+void PlayMagicVoice()
+{
+   FollowC64Reset();
+   while (VoicePlayer.sampleIsDue(ARM_DWT_CYCCNT))
+      VoicePlayer.renderSample(Voice.Speech, [](int16_t Sample) { Output.Ring.put(Sample); });
+}
+
 void loop()
 {
    if (BtnPressed) ReturnToMenu(PlaybackReport());
    FollowVideoStd();
    UsbHost.Task();
-   if (Playing == Engine::SoundExpander) PlaySoundExpander();
-   else PlaySid();
+   switch (Playing)
+   {
+      case Engine::SoundExpander: PlaySoundExpander(); break;
+      case Engine::MagicVoice: PlayMagicVoice(); break;
+      default: PlaySid(); break;
+   }
 }
 
 // MinimalBoot.ino, which this sketch replaces, is where the shared minimal sources find these.
