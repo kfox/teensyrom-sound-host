@@ -41,3 +41,4 @@ before changing anything in `SoundHost/`.
 - `SoundHost/MagicVoiceDevice.h` — runs on the PHI2 path
 - `SoundHost/SpeechPort.h` — shared between the PHI2 interrupt and `loop()`
 - `.github/workflows/**` — decides whether a PR may merge
+- `.github/actions/**` — builds what CI checks and what a release ships

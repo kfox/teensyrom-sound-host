@@ -63,7 +63,8 @@ on cartridge do not speak. A C64 reset restarts the module too, as on the real o
 
 You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
 
-1. Copy the `.TRH` file and the `VMS` folder to the SD card.
+1. Copy the `.TRH` file and the `VMS` folder from a
+   [release](https://github.com/kfox/teensyrom-sound-host/releases) to the SD card.
 2. Select the `.TRH` file in the TeensyROM menu to install it. It replaces any other
    installed extension.
 3. Put a file for each chip you want on the SD card. Only the name of the first three
@@ -114,6 +115,10 @@ npm run build:launcher -- --out build          # the VMS folder; also needs ACME
 | `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h` and `MagicVoiceDevice.h` run in the bus interrupt, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h` joins the two for the Magic Voice. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
 | `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, the SID, the Magic Voice, and the audio output |
 | `tools/` | Wrappers around the core's build |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for security problems.
 
 ## License
 
