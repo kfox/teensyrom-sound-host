@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: TeensyROM firmware, menu or hardware
+    url: https://github.com/SensoriumEmbedded/TeensyROM/issues
+    about: Anything that also happens without the sound host installed belongs there.
+  - name: Security vulnerability
+    url: https://github.com/kfox/teensyrom-sound-host/security/advisories/new
+    about: Report privately, never as a public issue.
