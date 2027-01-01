@@ -93,6 +93,7 @@ static int engines(int Count, char **Paths)
       switch (engineFor(Paths[Num]))
       {
          case Engine::SoundExpander: puts("sfx"); break;
+         case Engine::SoundExpanderYm3812: puts("3812"); break;
          case Engine::Sid6581: puts("6581"); break;
          case Engine::Sid8580: puts("8580"); break;
          case Engine::MagicVoice: puts("mgv"); break;

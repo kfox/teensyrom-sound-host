@@ -28,7 +28,7 @@
 <rect x="300" y="148" width="99" height="168" rx="4" fill="#fff8c5" stroke="#8c959f" stroke-width="1"/>
 <text x="349.5" y="184" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Sound</text>
 <text x="349.5" y="202" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Expander</text>
-<text x="349.5" y="232" font-size="12" font-weight="400" fill="#59636e" text-anchor="middle">YM3526</text>
+<text x="349.5" y="232" font-size="12" font-weight="400" fill="#59636e" text-anchor="middle">YM3526 or 3812</text>
 <text x="349.5" y="250" font-size="12" font-weight="400" fill="#59636e" text-anchor="middle">emu8950</text>
 <text x="349.5" y="294" font-size="15" font-weight="600" fill="#1f2328" text-anchor="middle">.sfx</text>
 <path d="M349.5 316 V334 M345.5 333 L349.5 339 L353.5 333" fill="none" stroke="#59636e" stroke-width="1.5"/>

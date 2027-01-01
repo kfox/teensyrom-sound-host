@@ -240,16 +240,33 @@ for (const [name, golden] of Object.entries(GOLDEN)) {
   });
 }
 
+const WAVEFORM_ENABLE = 0x20, HALF_SINE = 1;
+const halfSines = (enable) => [
+  { register: 0x01, value: enable },
+  ...Array.from({ length: 0x16 }, (_, i) => ({ register: 0xE0 + i, value: HALF_SINE })),
+].map((write, i) => ({ cycle: i * WRITE_PAIR_CYCLES, ...write }));
+
+const START = 1000;
+const melodyAfter = (setup) => [
+  ...setup,
+  ...timedWrites(trace('melody.dro')).map((w) => ({ ...w, cycle: START + w.cycle })),
+];
+const play = (writes, model) => onBus([
+  ...writes.flatMap(({ cycle, register, value }) => setRegister(cycle, register, value)),
+  end(START + Math.round(BUS_HZ / 5)),
+], { model }).pcm;
+
 test('the YM3812 waveforms do nothing on a YM3526', () => {
-  const WAVEFORM_ENABLE = 0x20, HALF_SINE = 1;
-  const selectWaveforms = [
-    ...setRegister(0, 0x01, WAVEFORM_ENABLE),
-    ...Array.from({ length: 0x16 }, (_, i) => setRegister(12 + i * 12, 0xE0 + i, HALF_SINE)).flat(),
-  ];
-  const START = 1000;
-  const melody = [
-    ...timedWrites(trace('melody.dro')).flatMap(({ cycle, register, value }) => setRegister(START + cycle, register, value)),
-    end(START + Math.round(BUS_HZ / 5)),
-  ];
-  assert.deepEqual(onBus([...selectWaveforms, ...melody]).pcm, onBus(melody).pcm);
+  assert.deepEqual(play(melodyAfter(halfSines(WAVEFORM_ENABLE)), 'YM3526'), play(melodyAfter([]), 'YM3526'));
+});
+
+test('the YM3812 plays its own waveforms, once they are enabled', () => {
+  const writes = melodyAfter(halfSines(WAVEFORM_ENABLE));
+  const pcm = play(writes, 'YM3812');
+  const atSamples = writes.map((w) => ({ ...w, sample: sampleOf(w.cycle + LDA_STA_CYCLES) }));
+  const sines = play(melodyAfter([]), 'YM3812');
+
+  assert.deepEqual(pcm, direct(atSamples, pcm.length, 'YM3812'));
+  assert.notDeepEqual(pcm, sines);
+  assert.deepEqual(play(melodyAfter(halfSines(0)), 'YM3812'), sines);
 });

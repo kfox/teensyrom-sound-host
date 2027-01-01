@@ -20,6 +20,7 @@
 
 struct Options
 {
+   OplModel Model = OplModel::YM3526;
    uint32_t CpuHz = 816000000;
    uint32_t BusHz = 1022727;
    uint32_t FirstStamp = 0;
@@ -40,7 +41,8 @@ static Options parseOptions(int argc, char **argv)
    for (int i = 1; i + 1 < argc; i += 2)
    {
       const char *Value = argv[i + 1];
-      if (!strcmp(argv[i], "--bus-hz")) O.BusHz = strtoul(Value, nullptr, 0);
+      if (!strcmp(argv[i], "--model")) O.Model = !strcmp(Value, "YM3812") ? OplModel::YM3812 : OplModel::YM3526;
+      else if (!strcmp(argv[i], "--bus-hz")) O.BusHz = strtoul(Value, nullptr, 0);
       else if (!strcmp(argv[i], "--first-stamp")) O.FirstStamp = strtoul(Value, nullptr, 0);
       else if (!strcmp(argv[i], "--render-every")) O.RenderEvery = strtoul(Value, nullptr, 0);
       else if (!strcmp(argv[i], "--pcm")) O.Pcm = Value;
@@ -87,7 +89,7 @@ int main(int argc, char **argv)
    FILE *Pcm = O.Pcm ? fopen(O.Pcm, "wb") : nullptr;
 
    Sfx.begin(O.CpuHz);
-   if (!Renderer.begin(O.CpuHz, O.FirstStamp)) return 1;
+   if (!Renderer.begin(O.Model, O.CpuHz, O.FirstStamp)) return 1;
 
    size_t Next = 0;
    for (uint64_t Cycle = 0; Next < Script.size(); Cycle++)

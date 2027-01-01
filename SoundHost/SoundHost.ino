@@ -310,7 +310,8 @@ FLASHMEM void Connect(const char *Launched)
 {
    switch (Playing)
    {
-      case Engine::SoundExpander: ConnectSoundExpander(); break;
+      case Engine::SoundExpander:
+      case Engine::SoundExpanderYm3812: ConnectSoundExpander(); break;
       case Engine::MagicVoice: ConnectMagicVoice(Launched); break;
       case Engine::Speech64: ConnectSpeech64(Launched); break;
       default: ConnectSid(); break;
@@ -333,13 +334,17 @@ FLASHMEM void ReleaseC64()
    BtnPressed = false;
 }
 
+FLASHMEM void StartSoundExpander(OplModel Model)
+{
+   if (!SfxPlayer.begin(Model, F_CPU_ACTUAL, ARM_DWT_CYCCNT)) ReturnToMenu(DetailOutOfMemory);
+}
+
 FLASHMEM void StartPlayer()
 {
    switch (Playing)
    {
-      case Engine::SoundExpander:
-         if (!SfxPlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT)) ReturnToMenu(DetailOutOfMemory);
-         break;
+      case Engine::SoundExpander: StartSoundExpander(OplModel::YM3526); break;
+      case Engine::SoundExpanderYm3812: StartSoundExpander(OplModel::YM3812); break;
       case Engine::Sid6581: SidPlayer.begin(reSID::MOS6581, F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
       case Engine::Sid8580: SidPlayer.begin(reSID::MOS8580, F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
       case Engine::MagicVoice: VoicePlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
@@ -431,7 +436,8 @@ void loop()
    UsbHost.Task();
    switch (Playing)
    {
-      case Engine::SoundExpander: PlaySoundExpander(); break;
+      case Engine::SoundExpander:
+      case Engine::SoundExpanderYm3812: PlaySoundExpander(); break;
       case Engine::MagicVoice: PlayMagicVoice(); break;
       case Engine::Speech64: PlaySpeech64(); break;
       default: PlaySid(); break;
