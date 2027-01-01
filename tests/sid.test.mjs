@@ -15,7 +15,7 @@ const end = (cycle) => ({ cycle, address: 0xD41F, value: 0 });
 test('the launched file picks the engine', () => {
   const picks = {
     '/play.sfx': 'sfx', '/music/PLAY.SFX': 'sfx', '': 'sfx',
-    '/magic.mgv': 'mgv', '/MAGIC.MGV': 'mgv', '/8580.mgv': 'mgv',
+    '/magic.mgv': 'mgv', '/MAGIC.MGV': 'mgv', '/8580.mgv': 'mgv', '/speech.s64': 's64', '/SPEECH.S64': 's64',
     '/play.rsd': '6581', '/PLAY.RSD': '6581', '/6581.rsd': '6581',
     '/8580.rsd': '8580', '/music/my 8580.rsd': '8580', '/8580/play.rsd': '6581', '/8580.sfx': 'sfx',
   };

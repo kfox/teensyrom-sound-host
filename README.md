@@ -8,10 +8,11 @@ for the TeensyROM+ that plays one of these sound chips, chosen when you start it
 - the C64's own SID, a 6581 or an 8580, in [reSID](https://github.com/daglem/reSID)
 - the T6721A of a Commodore Magic Voice, the speech cartridge, in a port of
   [MAME](https://github.com/mamedev/mame)'s
+- the SP0256-AL2 of a Currah Speech 64, another speech cartridge, in a port of MAME's
 
 The sound comes out of a USB audio dongle plugged into the TeensyROM+'s USB host port.
 
-![The TeensyROM+ flash, with the sound host in the extension slot and the three engines inside it](docs/memory-map.svg)
+![The TeensyROM+ flash, with the sound host in the extension slot and the four engines inside it](docs/memory-map.svg)
 
 The host has its own slot in the TeensyROM+'s flash, beside the TeensyROM firmware. Selecting
 one of its files in the menu starts the host in place of the firmware, with the RAM to itself.
@@ -55,9 +56,42 @@ SAY "COMMODORE"
 FOR I=0 TO 234:SAY I:NEXT
 ```
 
-The ROM is not part of this project. Dump it from your module: 16384 bytes, chip 251476. The
-module answers at `$DF80`-`$DFFF`. Nothing can be plugged into its cartridge port yet, so games
+The ROM is not part of this project. Dump it from your module, or download
+[251476.bin](https://www.zimmers.net/anonftp/pub/cbm/schematics/cartridges/c64/magic-voice/251476.bin),
+16384 bytes, and give its name the ending `.mgv`.
+
+The module answers at `$DF80`-`$DFFF`. Nothing can be plugged into its cartridge port yet, so games
 on cartridge do not speak. A C64 reset restarts the module too, as on the real one.
+
+## The Speech 64
+
+The cartridge adds `INIT`, `SAY`, `KON`, `KOFF` and `BYE` to BASIC. `INIT` comes first:
+
+```
+INIT
+SAY "HELLO"
+```
+
+The cartridge ends each of its commands as a `REM`, so BASIC skips anything after it on the same line.
+
+Its chip answers at `$DE00`-`$DEFF`. Bit 0 of the address picks the voice, high or low. A write's
+bits 0-5 are the allophone and bit 7 raises the pitch. Bit 7 of a read is set when the chip is
+ready for the next one.
+
+It needs two ROMs, which are not part of this project:
+
+- **the cartridge's own**, 8192 bytes at `$A000`-`$BFFF`. We know of no download, so dump it
+  from your cartridge: reading `$A7F0` once switches it in, and reading it again switches it out.
+- **the SP0256-AL2's**, 2048 bytes:
+  [al2.bin](http://spatula-city.org/~im14u2c/sp0256-al2/) from Joseph Zbiciak's page, where it is
+  distributed with the permission of Microchip, who hold the copyright.
+
+Join them into one file, the cartridge's first:
+
+```
+cat speech64.bin al2.bin > speech.s64          # macOS, Linux
+copy /b speech64.bin+al2.bin speech.s64        # Windows
+```
 
 ## Installing and starting
 
@@ -67,8 +101,8 @@ You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
    [release](https://github.com/kfox/teensyrom-sound-host/releases) to the SD card.
 2. Select the `.TRH` file in the TeensyROM menu to install it. It replaces any other
    installed extension.
-3. Put a file for each chip you want on the SD card. Only the name of the first three
-   matters, not what is in them:
+3. Put a file for each chip you want on the SD card. Only the name matters for the Sound
+   Expander and the SID, not what is in the file:
 
    | File | Chip |
    |---|---|
@@ -76,10 +110,11 @@ You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
    | any name ending in `.rsd` | SID 6581 |
    | the same, with `8580` in the name, such as `8580.rsd` | SID 8580 |
    | the Magic Voice's ROM, with a name ending in `.mgv` | Magic Voice |
+   | the Speech 64's two ROMs, joined, with a name ending in `.s64` | Speech 64 |
 
 4. Select one. The C64 restarts to BASIC with that chip in place. With the Sound Expander or
-   a SID, a C128 restarts in 128 mode: enter `GO64` for C64 software. The Magic Voice has not
-   been tried on a C128.
+   a SID, a C128 restarts in 128 mode: enter `GO64` for C64 software. The Magic Voice and
+   the Speech 64 have not been tried on a C128.
 
 Load your software from a drive. The TeensyROM menu button goes back to the menu, which
 shows `extension host returned ($50/$<detail>)`. Read from the right, the detail's hex digits
@@ -91,9 +126,10 @@ are:
 | 3 | gaps in the audio: times the sound ran dry, and packets lost |
 | 2 | writes lost |
 
-With the Magic Voice, the first and the last are always 0. Three details mean that the host
-could not start: `FFFFFFFD` when the `.mgv` file is not 16384 bytes long, `FFFFFFFE` when it
-could not read `/VMS/launch.vml` from the SD card, and `FFFFFFFF` when it ran out of memory.
+With the Magic Voice and the Speech 64, the first and the last are always 0. Three details mean
+that the host could not start: `FFFFFFFD` when the `.mgv` file is not 16384 bytes long, or the
+`.s64` file is not 10240 bytes long with an SP0256-AL2's ROM at its end; `FFFFFFFE` when it could
+not read `/VMS/launch.vml` from the SD card, and `FFFFFFFF` when it ran out of memory.
 
 ## Building
 
@@ -112,8 +148,8 @@ npm run build:launcher -- --out build          # the VMS folder; also needs ACME
 
 | Path | What |
 |---|---|
-| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h` and `MagicVoiceDevice.h` run in the bus interrupt, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h` joins the two for the Magic Voice. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
-| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, the SID, the Magic Voice, and the audio output |
+| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h` and `Speech64Device.h` run in the bus interrupt, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `AllophoneRenderer.h`, `Sp0256.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h` and `AllophonePort.h` join the two for the speech cartridges. `Speech64Roms.h` checks an `.s64` file. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
+| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, the SID, the Magic Voice, the Speech 64, and the audio output |
 | `tools/` | Wrappers around the core's build |
 
 ## Contributing
@@ -122,8 +158,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md) for secur
 
 ## License
 
-The host's own code is MIT, see [LICENSE.md](LICENSE.md), except `T6721a.h`, `SidRenderer.h`
-and `tests/sid_harness.cpp`. The last two and reSID are under the GNU General Public License,
+The host's own code is MIT, see [LICENSE.md](LICENSE.md), except `T6721a.h`, `Sp0256.h`,
+`SidRenderer.h` and `tests/sid_harness.cpp`. The last two and reSID are under the GNU General Public License,
 version 2 or later, [SoundHost/LICENSE.reSID](SoundHost/LICENSE.reSID). **A built host
 contains reSID, so the `.TRH` as a whole is under the GPL:** whoever passes one on also has
 to offer its source.
@@ -134,6 +170,8 @@ to offer its source.
   [SoundHost/LICENSE.emu8950](SoundHost/LICENSE.emu8950).
 - **`T6721a.h`** is under the BSD 3-Clause License, [SoundHost/LICENSE.t6721a](SoundHost/LICENSE.t6721a):
   it is ported from MAME's `t6721a.cpp` by Curt Coder.
+- **`Sp0256.h`** is under the BSD 3-Clause License, [SoundHost/LICENSE.sp0256](SoundHost/LICENSE.sp0256):
+  it is ported from MAME's `sp0256.cpp` by Joseph Zbiciak and Tim Lindner.
 - **From [teensyrom-snoop](https://github.com/wesbiggs/teensyrom-snoop)** by Wes Biggs, MIT:
   `UsbAudioOut.*`, `UsbAudioDescriptors.h` and `StereoRing.h` are adapted from it, and reSID's
   adaptation to the Teensy and the way `SidRenderer.h` drives it come from there.

@@ -96,6 +96,7 @@ static int engines(int Count, char **Paths)
          case Engine::Sid6581: puts("6581"); break;
          case Engine::Sid8580: puts("8580"); break;
          case Engine::MagicVoice: puts("mgv"); break;
+         case Engine::Speech64: puts("s64"); break;
       }
    }
    return 0;

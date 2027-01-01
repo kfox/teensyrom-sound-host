@@ -40,7 +40,9 @@ function build() {
     '-o', at('sid'), path.join(TESTS, 'sid_harness.cpp'), ...resid.map((name) => path.join(HOST, name))]);
   run('c++', ['-std=gnu++17', '-O2', '-ffp-contract=off', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', ...WARNINGS, '-I', HOST,
     '-o', at('voice'), path.join(TESTS, 'voice_harness.cpp')]);
-  return { voice: at('voice'), sid: at('sid'), harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
+  run('c++', ['-std=gnu++17', '-O2', '-ffp-contract=off', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', ...WARNINGS, '-I', HOST,
+    '-o', at('speech64'), path.join(TESTS, 'speech64_harness.cpp')]);
+  return { speech64: at('speech64'), voice: at('voice'), sid: at('sid'), harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
 }
 const built = build();
 
@@ -96,6 +98,30 @@ export function magicVoice(script, { renderEvery = 1, firstStamp = 0 } = {}) {
   const inOrder = [...script].sort((a, b) => cycle(a) - cycle(b));
   const answers = run(built.voice, [renderEvery, firstStamp, pcm].map(String), `${inOrder.join('\n')}\n`).trim();
   return { answers: answers ? answers.split('\n') : [], pcm: samplesOf(pcm) };
+}
+
+// { answers, pcm }: what the Speech 64 answered to the script with these 2048 bytes in its chip, and its 48 kHz samples.
+export function speech64(chipRom, script, { busHz = BUS_HZ, renderEvery = 1, firstStamp = 0 } = {}) {
+  const [rom, pcm] = ['chip.rom', 'speech64.pcm'].map((name) => path.join(workDir, name));
+  fs.writeFileSync(rom, chipRom);
+  const answers = run(built.speech64, ['play', rom, busHz, renderEvery, firstStamp, pcm].map(String), `${script.join('\n')}\n`).trim();
+  return { answers: answers ? answers.split('\n') : [], pcm: samplesOf(pcm) };
+}
+
+// The samples that the SP0256 itself makes of allophone 0, with these 2048 bytes in it.
+export function spokenByChip(chipRom) {
+  const [rom, pcm] = ['chip.rom', 'chip.pcm'].map((name) => path.join(workDir, name));
+  fs.writeFileSync(rom, chipRom);
+  run(built.speech64, ['chip', rom, pcm]);
+  return samplesOf(pcm);
+}
+
+// Whether the host takes the contents of an .s64 file, and what it makes of them.
+export function prepareS64(contents) {
+  const [from, to] = ['from.s64', 'to.s64'].map((name) => path.join(workDir, name));
+  fs.writeFileSync(from, contents);
+  const answer = run(built.speech64, ['prepare', from, to]).trim();
+  return { taken: answer === 'taken', prepared: fs.readFileSync(to) };
 }
 
 export const enginesFor = (paths) => run(built.sid, ['engine', ...paths]).trim().split('\n');

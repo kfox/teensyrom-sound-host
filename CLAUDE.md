@@ -16,8 +16,8 @@ before changing anything in `SoundHost/`.
 
 ## Rules that bite hardest
 
-- **`SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h` and the bus side of
-  `SpeechPort.h` run on every bus cycle**, about 1 µs. No flash, no SD, no USB, no loops.
+- **`SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h`, `Speech64Device.h`
+  and the bus sides of `SpeechPort.h` and `AllophonePort.h` run on the bus path**, in a cycle of about 1 µs. No flash, no SD, no USB, no loops.
 - **The host's code is limited to 96 KiB of ITCM.** Mark thread-mode code that runs once
   `FLASHMEM`.
 - **`StereoRing::readPacket()` runs in the USB host interrupt**, once a millisecond. No flash,
@@ -26,7 +26,9 @@ before changing anything in `SoundHost/`.
   named in the README.
 - **A change to reSID's files goes into `SoundHost/README.reSID`** in the same commit, as its
   license asks.
-- **The Magic Voice's ROM is Commodore's.** Never commit it, nor speech data taken from it.
+- **The cartridges' and speech chips' ROMs are not ours.** Never commit one, nor speech data taken
+  from it. The README links to a download where there is one.
+- **A new engine gets its own box in `docs/memory-map.svg`** and its own README section.
 - **`SnoopSid()` in `SoundHost.ino` runs on every bus cycle** when the SID plays.
 - **A changed golden hash means the sound changed.** Say why in the commit that changes it.
 - **Core changes go to the TeensyROM repository.** Update `CORE_PIN` here in the commit
@@ -40,5 +42,7 @@ before changing anything in `SoundHost/`.
 - `SoundHost/SfxWriteQueue.h` — shared between the PHI2 interrupt and `loop()`
 - `SoundHost/MagicVoiceDevice.h` — runs on the PHI2 path
 - `SoundHost/SpeechPort.h` — shared between the PHI2 interrupt and `loop()`
+- `SoundHost/Speech64Device.h` — runs on the PHI2 path
+- `SoundHost/AllophonePort.h` — shared between the PHI2 interrupt and `loop()`
 - `.github/workflows/**` — decides whether a PR may merge
 - `.github/actions/**` — builds what CI checks and what a release ships
