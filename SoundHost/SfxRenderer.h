@@ -10,6 +10,8 @@
 #include "SfxWriteQueue.h"
 #include "emu8950.h"
 
+enum class OplModel : uint8_t { YM3526 = 1, YM3812 = 2 };   // OPL_setChipType()'s numbering
+
 class SfxRenderer
 {
 public:
@@ -17,7 +19,7 @@ public:
    static constexpr uint32_t SampleRate = OplTimers::MasterClockHz / MasterClocksPerSample;
    static constexpr uint32_t BlockSamples = 64;
 
-   bool begin(uint32_t StampHz, uint32_t Now)
+   bool begin(OplModel Model, uint32_t StampHz, uint32_t Now)
    {
       const uint64_t StampsPerSample = (uint64_t)StampHz * MasterClocksPerSample;
       Step = (uint32_t)(StampsPerSample / OplTimers::MasterClockHz);
@@ -28,7 +30,7 @@ public:
       // A clock that is not a whole multiple of the rate makes emu8950 skip a sample about once a second.
       Chip = OPL_new(SampleRate * MasterClocksPerSample, SampleRate);
       if (!Chip) return false;
-      OPL_setChipType(Chip, ChipYM3526);
+      OPL_setChipType(Chip, (uint8_t)Model);
       return true;
    }
 
@@ -45,8 +47,6 @@ public:
    }
 
 private:
-   static constexpr uint8_t ChipYM3526 = 1;   // OPL_setChipType()'s numbering
-
    void applyWritesUpTo(uint32_t Until, SfxWriteQueue &Writes)
    {
       while (const SfxWrite *Write = Writes.front())

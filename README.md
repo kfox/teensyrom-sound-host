@@ -3,7 +3,7 @@
 A [Host Extension](https://github.com/SensoriumEmbedded/TeensyROM/blob/main/docs/TR_Host_Extensions.md)
 for the TeensyROM+ that plays one of these sound chips, chosen when you start it:
 
-- the YM3526 of a Commodore Sound Expander, the FM sound cartridge, in
+- the YM3526 of a Commodore Sound Expander, the FM sound cartridge, or a YM3812, in
   [emu8950](https://github.com/digital-sound-antiques/emu8950)
 - the C64's own SID, a 6581 or an 8580, in [reSID](https://github.com/daglem/reSID)
 - the T6721A of a Commodore Magic Voice, the speech cartridge, in a port of
@@ -45,6 +45,10 @@ own SID plays as well, and answers all reads. Two kinds of write differ from the
 Each also answers 128 bytes higher. VICE has the same OPL ports and mirrors, and also
 reads `$FF` at its keyboard ports, which repeat every 32 bytes. The host leaves the rest
 of IO2, and all of IO1, alone. The chip keeps its state through a C64 reset.
+
+Newer cartridges at the same addresses, such as the FM-YAM, have a YM3812 (OPL2) instead of the
+YM3526, and some owners have swapped the chip. It adds three waveforms, and music made for it sounds wrong without them. Put
+`3812` in the file's name to get that chip.
 
 ## The Magic Voice
 
@@ -107,6 +111,7 @@ You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
    | File | Chip |
    |---|---|
    | any name ending in `.sfx` | Sound Expander |
+   | the same, with `3812` in the name, such as `3812.sfx` | Sound Expander with a YM3812 |
    | any name ending in `.rsd` | SID 6581 |
    | the same, with `8580` in the name, such as `8580.rsd` | SID 8580 |
    | the Magic Voice's ROM, with a name ending in `.mgv` | Magic Voice |

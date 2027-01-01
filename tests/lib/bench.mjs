@@ -65,10 +65,10 @@ export function onBus(script, options = {}) {
 }
 
 // The samples emu8950 gives when each { sample, register, value } is written right at its sample.
-export function direct(writes, samples) {
+export function direct(writes, samples, model = 'YM3526') {
   const pcm = path.join(workDir, 'reference.pcm');
   const script = writes.map((w) => `${w.sample} ${w.register} ${w.value}`).join('\n');
-  run(built.reference, [String(samples), pcm], `${script}\n`);
+  run(built.reference, [String(samples), pcm, model], `${script}\n`);
   return samplesOf(pcm);
 }
 
