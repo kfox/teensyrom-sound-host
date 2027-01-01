@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 //
 // The sound host: a TeensyROM+ extension host that answers as a Commodore Sound
-// Expander or a Magic Voice, or plays what the C64 writes to its SID. The C64
-// starts to BASIC and loads its software from a drive. The sound goes to a USB
-// audio device on the USB host port. The menu button goes back to the TeensyROM
-// menu.
+// Expander, a Magic Voice or a Currah Speech 64, or plays what the C64 writes to
+// its SID. The C64 starts to BASIC and loads its software from a drive. The sound
+// goes to a USB audio device on the USB host port. The menu button goes back to
+// the TeensyROM menu.
 
 #include <SD.h>
 #include <EEPROM.h>
@@ -18,12 +18,15 @@
 #include "Common/VMFail.h"
 #include "Common/VMRegistry.h"
 #include "Common/WriteSnoop.h"
+#include "AllophoneRenderer.h"
 #include "AudioOutput.h"
 #include "Engine.h"
 #include "MagicVoiceDevice.h"
 #include "SfxDevice.h"
 #include "SfxRenderer.h"
 #include "SidRenderer.h"
+#include "Speech64Device.h"
+#include "Speech64Roms.h"
 #include "UsbAudioOut.h"
 #include "VoiceRenderer.h"
 
@@ -50,6 +53,7 @@ static constexpr uint32_t DetailNoVoiceRom = 0xFFFFFFFD;
 static constexpr uint16_t SidFirst = 0xD400, SidLast = 0xD41F;
 static_assert(CpuHz % SidRenderer::SampleRate == 0, "SidRenderer counts whole CPU cycles per sample");
 static_assert(CpuHz % T6721a::SampleRate == 0, "VoiceRenderer counts whole CPU cycles per sample");
+static_assert(CpuHz % AllophoneRenderer::SampleRate == 0, "AllophoneRenderer counts whole CPU cycles per sample");
 
 extern "C" uint32_t set_arm_clock(uint32_t frequency);
 
@@ -58,8 +62,14 @@ SfxRenderer SfxPlayer;
 WriteSnoop<> SidWrites;
 SidRenderer SidPlayer;
 MagicVoiceDevice Voice;
-uint8_t VoiceRom[MagicVoiceDevice::RomBytes];
 VoiceRenderer VoicePlayer;
+Speech64Device Allophones;
+AllophoneRenderer AllophonePlayer;
+union
+{
+   uint8_t MagicVoice[MagicVoiceDevice::RomBytes];
+   Speech64Roms Speech64;
+} Roms;   // one engine runs at a time
 Engine Playing = Engine::SoundExpander;
 AudioOutput Output;
 
@@ -110,7 +120,7 @@ FASTRUN void SnoopSid(uint16_t Address, bool R_Wn)
 FASTRUN bool MagicVoiceRom(uint16_t Address, bool R_Wn)
 {
    if (!R_Wn || !MagicVoiceDevice::romAnswers(Address) || !CpuTakesThisRead) return false;
-   DataPortWriteWait(VoiceRom[MagicVoiceDevice::romOffset(Address)]);
+   DataPortWriteWait(Roms.MagicVoice[MagicVoiceDevice::romOffset(Address)]);
    return true;
 }
 
@@ -159,6 +169,46 @@ stcIOHandlers IOHndlr_MagicVoice =
    NULL,
    NULL,
    CycleHndlr_MagicVoice,
+};
+
+FASTRUN void DriveSpeech64Lines()
+{
+   if (Allophones.linesAreLow())
+   {
+      SetGameAssert;
+      SetExROMAssert;
+   }
+   else
+   {
+      SetGameDeassert;
+      SetExROMDeassert;
+   }
+}
+
+FASTRUN void SwitchSpeech64Rom(uint16_t Address, bool R_Wn)
+{
+   if (!Speech64Device::switchesRom(Address, R_Wn) || !CpuTakesThisRead) return;
+   Allophones.switchRom();
+   while (GP6_Phi2(ReadGPIO6)) ;   // the C64 is still reading the byte from the ROM it is about to lose
+   DriveSpeech64Lines();
+}
+
+FASTRUN void IO1Hndlr_Speech64(uint8_t Address, bool R_Wn)
+{
+   if (R_Wn) DataPortWriteWait(Allophones.read());
+   else Allophones.write(Address, DataPortWaitRead());
+}
+
+stcIOHandlers IOHndlr_Speech64 =
+{
+   "Speech 64",
+   NULL,
+   IO1Hndlr_Speech64,
+   NULL,
+   NULL,
+   NULL,
+   NULL,
+   NULL,
 };
 
 FLASHMEM void ReturnToMenu(uint32_t Detail)
@@ -230,14 +280,30 @@ FLASHMEM void ConnectSid()
    fBusSnoopLate = &SnoopSid;
 }
 
+FLASHMEM void ReadRoms(const char *Path, void *Into, uint32_t Bytes)
+{
+   File Rom = SD.open(Path);
+   if (!Rom || Rom.size() != Bytes || Rom.read(Into, Bytes) != Bytes) ReturnToMenu(DetailNoVoiceRom);
+}
+
 FLASHMEM void ConnectMagicVoice(const char *RomPath)
 {
-   File Rom = SD.open(RomPath);
-   if (!Rom || Rom.size() != sizeof VoiceRom || Rom.read(VoiceRom, sizeof VoiceRom) != sizeof VoiceRom)
-      ReturnToMenu(DetailNoVoiceRom);
+   ReadRoms(RomPath, &Roms.MagicVoice, sizeof Roms.MagicVoice);
    Voice.reset();
    DriveMagicVoiceLines();
    IOHandler[IOH_None] = &IOHndlr_MagicVoice;
+}
+
+FLASHMEM void ConnectSpeech64(const char *RomPath)
+{
+   ReadRoms(RomPath, &Roms.Speech64, sizeof Roms.Speech64);
+   if (!Roms.Speech64.prepareChip()) ReturnToMenu(DetailNoVoiceRom);
+   HIROM_Image = Roms.Speech64.Cartridge;
+   HIROM_Mask = Speech64Device::RomBytes - 1;
+   Allophones.reset();
+   DriveSpeech64Lines();
+   fBusSnoopLate = &SwitchSpeech64Rom;
+   IOHandler[IOH_None] = &IOHndlr_Speech64;
 }
 
 FLASHMEM void Connect(const char *Launched)
@@ -246,6 +312,7 @@ FLASHMEM void Connect(const char *Launched)
    {
       case Engine::SoundExpander: ConnectSoundExpander(); break;
       case Engine::MagicVoice: ConnectMagicVoice(Launched); break;
+      case Engine::Speech64: ConnectSpeech64(Launched); break;
       default: ConnectSid(); break;
    }
 }
@@ -276,6 +343,7 @@ FLASHMEM void StartPlayer()
       case Engine::Sid6581: SidPlayer.begin(reSID::MOS6581, F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
       case Engine::Sid8580: SidPlayer.begin(reSID::MOS8580, F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
       case Engine::MagicVoice: VoicePlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
+      case Engine::Speech64: AllophonePlayer.begin(Roms.Speech64.Chip, F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
    }
 }
 
@@ -298,6 +366,8 @@ FLASHMEM void setup()
    ReleaseC64();
 }
 
+uint32_t MeasuredBusHz() { return MeasuredVidStd == 0 ? SidRenderer::PalHz : SidRenderer::NtscHz; }
+
 void PlaySoundExpander()
 {
    static int16_t Block[SfxRenderer::BlockSamples];
@@ -312,15 +382,16 @@ void PlaySid()
    static int16_t Block[SidRenderer::BlockSamples];
 
    if (!SidPlayer.blockIsDue(ARM_DWT_CYCCNT)) return;
-   SidPlayer.setBusHz(MeasuredVidStd == 0 ? SidRenderer::PalHz : SidRenderer::NtscHz);
+   SidPlayer.setBusHz(MeasuredBusHz());
    SidPlayer.renderBlock(SidWrites, Block);
    for (const int16_t Sample : Block) Output.Ring.put(Sample);
 }
 
+bool C64IsInReset() { return !digitalReadFast(BiDir_Reset_PIN); }
+
 // The module's start-up code runs again when the C64 is reset from outside.
-void FollowC64Reset()
+void ResetMagicVoice()
 {
-   if (digitalReadFast(BiDir_Reset_PIN)) return;
    noInterrupts();
    Voice.reset();
    DriveMagicVoiceLines();
@@ -330,9 +401,27 @@ void FollowC64Reset()
 
 void PlayMagicVoice()
 {
-   FollowC64Reset();
+   if (C64IsInReset()) ResetMagicVoice();
    while (VoicePlayer.sampleIsDue(ARM_DWT_CYCCNT))
       VoicePlayer.renderSample(Voice.Speech, [](int16_t Sample) { Output.Ring.put(Sample); });
+}
+
+// A C64 reset while the cartridge's ROM is in would otherwise start BASIC from that ROM.
+void ResetSpeech64()
+{
+   noInterrupts();
+   Allophones.reset();
+   DriveSpeech64Lines();
+   interrupts();
+   AllophonePlayer.reset();
+}
+
+void PlaySpeech64()
+{
+   if (C64IsInReset()) ResetSpeech64();
+   AllophonePlayer.setBusHz(MeasuredBusHz());
+   while (AllophonePlayer.sampleIsDue(ARM_DWT_CYCCNT))
+      Output.Ring.put(AllophonePlayer.renderSample(Allophones.Speech, Allophones.clockSteps()));
 }
 
 void loop()
@@ -344,6 +433,7 @@ void loop()
    {
       case Engine::SoundExpander: PlaySoundExpander(); break;
       case Engine::MagicVoice: PlayMagicVoice(); break;
+      case Engine::Speech64: PlaySpeech64(); break;
       default: PlaySid(); break;
    }
 }

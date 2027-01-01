@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //
-// Builds the SD card folder that starts the sound host when a .sfx, .rsd or .mgv file is selected:
+// Builds the SD card folder that starts the sound host when a .sfx, .rsd, .mgv or .s64 file is selected:
 //
 //   TR_CORE=<TeensyROM checkout> npm run build:launcher -- [--out <dir>]
 //
@@ -13,7 +13,7 @@ import { coreRoot, runCoreTool } from './lib/core.mjs';
 const core = coreRoot();
 runCoreTool(core, 'build-extension.mjs', [
   '--id', 'SOUNDHOST',
-  '--extensions', 'sfx,rsd,mgv',
+  '--extensions', 'sfx,rsd,mgv,s64',
   '--services', '0',
   '--source', path.join(core, 'vm', 'hello', 'hello.cpp'),
   '--client-source', path.join(core, 'Source', 'C64', 'VMHello', 'vmhello.a'),
