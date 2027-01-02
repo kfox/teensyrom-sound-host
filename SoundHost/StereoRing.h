@@ -11,6 +11,8 @@
 #include <atomic>
 #include <stdint.h>
 
+#include "StereoFrame.h"
+
 class StereoRing
 {
 public:
@@ -20,16 +22,18 @@ public:
    static_assert(LimitSamples < Capacity, "a backlog is dropped before put() laps readPacket()");
 
    // Laps the oldest samples while nothing reads: readPacket() drops such a backlog whole.
-   void put(int16_t Sample)
+   void put(StereoFrame Frame)
    {
       const uint32_t Head = this->Head;
-      Samples[Head % Capacity] = Sample;
+      Frames[Head % Capacity] = Frame;
       std::atomic_signal_fence(std::memory_order_release);
       this->Head = Head + 1;
    }
 
-   // Writes 16-bit little-endian stereo with the sample on both sides.
-   void readPacket(uint8_t *Packet, uint32_t Frames)
+   void put(int16_t Mono) { put(StereoFrame{Mono, Mono}); }
+
+   // Writes 16-bit little-endian stereo.
+   void readPacket(uint8_t *Packet, uint32_t Count)
    {
       uint32_t Waiting = Head - Tail;
       std::atomic_signal_fence(std::memory_order_acquire);
@@ -41,11 +45,11 @@ public:
       }
       if (Waiting >= TargetSamples) Playing = true;
 
-      for (; Frames; Frames--, Packet += 4)
+      for (; Count; Count--, Packet += 4)
       {
          if (Playing && Waiting)
          {
-            Last = Samples[Tail % Capacity];
+            Last = Frames[Tail % Capacity];
             Tail = Tail + 1;
             Waiting--;
          }
@@ -54,17 +58,23 @@ public:
             Playing = false;
             Underruns = Underruns + 1;
          }
-         Packet[0] = Packet[2] = (uint8_t)Last;
-         Packet[1] = Packet[3] = (uint8_t)((uint16_t)Last >> 8);
+         writeSample(Packet, Last.Left);
+         writeSample(Packet + 2, Last.Right);
       }
    }
 
    uint32_t underruns() const { return Underruns; }
 
 private:
-   int16_t Samples[Capacity] = {};
+   static void writeSample(uint8_t *Bytes, int16_t Sample)
+   {
+      Bytes[0] = (uint8_t)Sample;
+      Bytes[1] = (uint8_t)((uint16_t)Sample >> 8);
+   }
+
+   StereoFrame Frames[Capacity] = {};
    volatile uint32_t Head = 0, Tail = 0;
    volatile uint32_t Underruns = 0;
    bool Playing = false;
-   int16_t Last = 0;
+   StereoFrame Last = {};
 };

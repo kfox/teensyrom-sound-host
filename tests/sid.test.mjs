@@ -17,6 +17,7 @@ test('the launched file picks the engine', () => {
     '/play.sfx': 'sfx', '/music/PLAY.SFX': 'sfx', '': 'sfx',
     '/magic.mgv': 'mgv', '/MAGIC.MGV': 'mgv', '/8580.mgv': 'mgv', '/speech.s64': 's64', '/SPEECH.S64': 's64',
     '/hearsay.hsy': 'hsy', '/HEARSAY.HSY': 'hsy', '/3812.hsy': 'hsy',
+    '/play.dmx': 'dmx', '/PLAY.DMX': 'dmx', '/8580.dmx': 'dmx',
     '/play.rsd': '6581', '/PLAY.RSD': '6581', '/6581.rsd': '6581',
     '/8580.rsd': '8580', '/music/my 8580.rsd': '8580', '/8580/play.rsd': '6581', '/8580.sfx': 'sfx',
     '/3812.sfx': '3812', '/music/my 3812.SFX': '3812', '/3812/play.sfx': 'sfx', '/3812.rsd': '6581',

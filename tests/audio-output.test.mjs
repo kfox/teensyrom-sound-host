@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { OPL_HZ, describeAudio, onRing, plugIn, resample } from './lib/bench.mjs';
+import { OPL_HZ, describeAudio, onRing, plugIn, resample, ringText } from './lib/bench.mjs';
 
 const CHIP_HZ = OPL_HZ / 72, USB_HZ = 48000;
 
@@ -66,6 +66,11 @@ test('playback waits for the target, then plays every sample in order', () => {
 test('an underrun holds the last sample, counts once, and waits for the target again', () => {
   assert.deepEqual(onRing([`p 1 ${TARGET}`, `g ${TARGET - 1}`, 'g 3', 'g 1', 'u', `p 500 ${TARGET - 1}`, 'g 1', 'p 900 1', 'g 2', 'u']).slice(1),
     [[192, 192, 192], [192], [1], [192], [500, 501], [1]]);
+});
+
+test('each side plays its own samples, and holds its own when the ring runs dry', () => {
+  const packets = ringText([`s 258 -2 ${TARGET}`, `g ${TARGET}`, 'g 1']);
+  assert.deepEqual(new Set(packets.flatMap((line) => line.split(' '))), new Set(['258/-2']));
 });
 
 test('a backlog is dropped, and the target awaited again', () => {

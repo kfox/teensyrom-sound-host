@@ -29,7 +29,7 @@ before changing anything in `SoundHost/`.
 - **The cartridges' and speech chips' ROMs are not ours.** Never commit one, nor speech data taken
   from it. The README links to a download where there is one.
 - **A new engine gets its own box in `docs/memory-map.svg`** and its own README section.
-- **`SnoopSid()` in `SoundHost.ino` runs on every bus cycle** when the SID plays.
+- **`SnoopWrites()` in `SoundHost.ino` runs on every bus cycle** when the SID or the DigiMax plays.
 - **A changed golden hash means the sound changed.** Say why in the commit that changes it.
 - **Core changes go to the TeensyROM repository.** Update `CORE_PIN` here in the commit
   that needs them.
