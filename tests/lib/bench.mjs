@@ -42,7 +42,9 @@ function build() {
     '-o', at('voice'), path.join(TESTS, 'voice_harness.cpp')]);
   run('c++', ['-std=gnu++17', '-O2', '-ffp-contract=off', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', ...WARNINGS, '-I', HOST,
     '-o', at('speech64'), path.join(TESTS, 'speech64_harness.cpp')]);
-  return { speech64: at('speech64'), voice: at('voice'), sid: at('sid'), harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
+  run('c++', ['-std=gnu++17', '-O2', '-ffp-contract=off', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', ...WARNINGS, '-I', HOST,
+    '-o', at('hearsay'), path.join(TESTS, 'hearsay_harness.cpp')]);
+  return { hearsay: at('hearsay'), speech64: at('speech64'), voice: at('voice'), sid: at('sid'), harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
 }
 const built = build();
 
@@ -122,6 +124,13 @@ export function prepareS64(contents) {
   fs.writeFileSync(from, contents);
   const answer = run(built.speech64, ['prepare', from, to]).trim();
   return { taken: answer === 'taken', prepared: fs.readFileSync(to) };
+}
+
+// { answers, pcm }: what the Hearsay 1000 answered to the script, and its 48 kHz samples.
+export function hearsay(script, { busHz = BUS_HZ, renderEvery = 1, firstStamp = 0 } = {}) {
+  const pcm = path.join(workDir, 'hearsay.pcm');
+  const answers = run(built.hearsay, [busHz, renderEvery, firstStamp, pcm].map(String), `${script.join('\n')}\n`).trim();
+  return { answers: answers ? answers.split('\n') : [], pcm: samplesOf(pcm) };
 }
 
 export const enginesFor = (paths) => run(built.sid, ['engine', ...paths]).trim().split('\n');

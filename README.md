@@ -9,10 +9,11 @@ for the TeensyROM+ that plays one of these sound chips, chosen when you start it
 - the T6721A of a Commodore Magic Voice, the speech cartridge, in a port of
   [MAME](https://github.com/mamedev/mame)'s
 - the SP0256-AL2 of a Currah Speech 64, another speech cartridge, in a port of MAME's
+- the SP1000 of a Hearsay 1000, a third one, written from its datasheet and a recording
 
 The sound comes out of a USB audio dongle plugged into the TeensyROM+'s USB host port.
 
-![The TeensyROM+ flash, with the sound host in the extension slot and the four engines inside it](docs/memory-map.svg)
+![The TeensyROM+ flash, with the sound host in the extension slot and the five engines inside it](docs/memory-map.svg)
 
 The host has its own slot in the TeensyROM+'s flash, beside the TeensyROM firmware. Selecting
 one of its files in the menu starts the host in place of the firmware, with the RAM to itself.
@@ -97,6 +98,29 @@ cat speech64.bin al2.bin > speech.s64          # macOS, Linux
 copy /b speech64.bin+al2.bin speech.s64        # Windows
 ```
 
+## The Hearsay 1000
+
+The host plays the cartridge's speech. It does not hear: programs that listen for a spoken word
+get silence.
+
+The ROM is not part of this project, and we know of no download. Dump it from your cartridge with a
+machine language monitor, since the ROM takes the place of BASIC: read `$DF40` once, save the 16384
+bytes at `$8000`-`$BFFF`, and give the file a name ending in `.hsy`.
+The C64 starts to BASIC as usual, and the cartridge's own disk software does the rest.
+
+| Address | What an access does |
+|---|---|
+| `$DF40`-`$DF7F` | switches the ROM in at `$8000`-`$BFFF` |
+| `$DE00`-`$DEFF` | switches the ROM out |
+| `$DF84` | writes the chip's control register, or reads its status |
+| `$DF85` | selects one of the chip's parameters |
+| `$DF86`, `$DF87` | writes that parameter, and moves on to the next. The address is the ninth, lowest bit of a filter coefficient. |
+
+The chip's datasheet leaves out the sounds that go into its filter. The one that the cartridge's own
+speech uses for voices, the level of the noise, the chip's clock and the cartridge's low-pass are
+measured from a recording. The chip's other four voices are read off drawings in a
+[thesis](https://pure.tue.nl/ws/portalfiles/portal/46738541/296078-1.pdf) from Eindhoven.
+
 ## Installing and starting
 
 You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
@@ -116,10 +140,11 @@ You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
    | the same, with `8580` in the name, such as `8580.rsd` | SID 8580 |
    | the Magic Voice's ROM, with a name ending in `.mgv` | Magic Voice |
    | the Speech 64's two ROMs, joined, with a name ending in `.s64` | Speech 64 |
+   | the Hearsay 1000's ROM, with a name ending in `.hsy` | Hearsay 1000 |
 
 4. Select one. The C64 restarts to BASIC with that chip in place. With the Sound Expander or
-   a SID, a C128 restarts in 128 mode: enter `GO64` for C64 software. The Magic Voice and
-   the Speech 64 have not been tried on a C128.
+   a SID, a C128 restarts in 128 mode: enter `GO64` for C64 software. The Magic Voice,
+   the Speech 64 and the Hearsay 1000 have not been tried on a C128.
 
 Load your software from a drive. The TeensyROM menu button goes back to the menu, which
 shows `extension host returned ($50/$<detail>)`. Read from the right, the detail's hex digits
@@ -131,8 +156,8 @@ are:
 | 3 | gaps in the audio: times the sound ran dry, and packets lost |
 | 2 | writes lost |
 
-With the Magic Voice and the Speech 64, the first and the last are always 0. Three details mean
-that the host could not start: `FFFFFFFD` when the `.mgv` file is not 16384 bytes long, or the
+With the Magic Voice, the Speech 64 and the Hearsay 1000, the first and the last are always 0. Three details mean
+that the host could not start: `FFFFFFFD` when the `.mgv` or `.hsy` file is not 16384 bytes long, or the
 `.s64` file is not 10240 bytes long with an SP0256-AL2's ROM at its end; `FFFFFFFE` when it could
 not read `/VMS/launch.vml` from the SD card, and `FFFFFFFF` when it ran out of memory.
 
@@ -153,8 +178,8 @@ npm run build:launcher -- --out build          # the VMS folder; also needs ACME
 
 | Path | What |
 |---|---|
-| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h` and `Speech64Device.h` run in the bus interrupt, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `AllophoneRenderer.h`, `Sp0256.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h` and `AllophonePort.h` join the two for the speech cartridges. `Speech64Roms.h` checks an `.s64` file. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
-| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, the SID, the Magic Voice, the Speech 64, and the audio output |
+| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h`, `Speech64Device.h` and `HearsayDevice.h` run in the bus interrupt, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `AllophoneRenderer.h`, `Sp0256.h`, `HearsayRenderer.h`, `Sp1000.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h`, `AllophonePort.h` and `Sp1000Port.h` join the two for the speech cartridges. `Speech64Roms.h` checks an `.s64` file. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
+| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, the SID, the Magic Voice, the Speech 64, the Hearsay 1000, and the audio output |
 | `tools/` | Wrappers around the core's build |
 
 ## Contributing
