@@ -12,6 +12,8 @@ for the TeensyROM+ that plays one of these sound chips, chosen when you start it
 - the SP1000 of a Hearsay 1000, a third one, written from its datasheet and a recording
 - the four 8-bit DACs of a DigiMax, for digitized sound in stereo
 
+A USB MIDI controller can play the Sound Expander's software, or the YM3812 by itself.
+
 The sound comes out of a USB audio dongle plugged into the TeensyROM+'s USB host port. The
 DigiMax plays in stereo, and all the others the same on both sides.
 
@@ -43,15 +45,39 @@ own SID plays as well, and answers all reads. Two kinds of write differ from the
 | `$DF40` | write | OPL register select |
 | `$DF50` | write | OPL data |
 | `$DF60` | read | OPL status: bit 7 IRQ, bit 6 timer 1, bit 5 timer 2 |
-| `$DF08`-`$DF0F` | read | The Sound Expander's keyboard, always `$FF`: no key pressed |
+| `$DF08`-`$DF0F` | read | The Sound Expander's full-size keyboard, eight keys to an address: a 0 bit is a key that is down |
 
-Each also answers 128 bytes higher. VICE has the same OPL ports and mirrors, and also
-reads `$FF` at its keyboard ports, which repeat every 32 bytes. The host leaves the rest
+Each also answers 128 bytes higher. VICE has the same OPL ports and mirrors. Its
+keyboard ports repeat every 32 bytes, and no key there is ever down. The host leaves the rest
 of IO2, and all of IO1, alone. The chip keeps its state through a C64 reset.
 
 Newer cartridges at the same addresses, such as the FM-YAM, have a YM3812 (OPL2) instead of the
 YM3526, and some owners have swapped the chip. It adds three waveforms, and music made for it sounds wrong without them. Put
 `3812` in the file's name to get that chip.
+
+### A MIDI controller as its keyboard
+
+Commodore sold a 61-key keyboard that plugged into the Sound Expander. A USB MIDI controller takes its
+place. Put it on a USB hub together with the dongle, and load software that reads the keyboard, such as
+Commodore's own, [sfx.d64.gz](https://ftp.funet.fi/pub/cbm/demodisks/c64/sfx/). Versions patched for the
+FM-YAM may not read it.
+
+- The keys are MIDI's notes 36 to 96, which is where a 61-key controller starts out. Others play nothing.
+- All channels play, except 10, the one for percussion.
+- The sustain pedal works. The keyboard has no velocity, so all notes are equally loud.
+- Commodore's software looks at the keys some 20 to 80 times a second, depending on its tempo. A note too
+  short for that is held until it has been seen.
+
+## A MIDI synthesizer
+
+The host also plays a YM3812 straight from a USB MIDI controller, with no C64 software. Start a `.sfx`
+file whose name begins with `midi`, such as `midi.sfx`. The C64 restarts to BASIC and takes no part.
+
+- Nine notes sound at once, over all channels together. A tenth takes the place of the oldest.
+- A program change picks the sound: one for each of General MIDI's sixteen families of eight programs,
+  so programs 1 to 8 are the same piano.
+- Channel 10 plays drums, on General MIDI's notes 35 to 52, 55, 57 and 59.
+- It follows velocity, the sustain pedal, the channel volume, and pitch bend over two semitones.
 
 ## The Magic Voice
 
@@ -159,6 +185,7 @@ You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
    |---|---|
    | any name ending in `.sfx` | Sound Expander |
    | the same, with `3812` in the name, such as `3812.sfx` | Sound Expander with a YM3812 |
+   | the same, with a name that begins with `midi`, such as `midi.sfx` | YM3812 played over MIDI |
    | any name ending in `.rsd` | SID 6581 |
    | the same, with `8580` in the name, such as `8580.rsd` | SID 8580 |
    | the Magic Voice's ROM, with a name ending in `.mgv` | Magic Voice |
@@ -202,8 +229,8 @@ npm run build:launcher -- --out build          # the VMS folder; also needs ACME
 
 | Path | What |
 |---|---|
-| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h`, `Speech64Device.h` and `HearsayDevice.h` run in the bus interrupt, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `AllophoneRenderer.h`, `Sp0256.h`, `HearsayRenderer.h`, `Sp1000.h`, `DigiMaxRenderer.h`, `DigiMax.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h`, `AllophonePort.h` and `Sp1000Port.h` join the two for the speech cartridges. `Speech64Roms.h` checks an `.s64` file. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
-| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, the SID, the Magic Voice, the Speech 64, the Hearsay 1000, the DigiMax, and the audio output |
+| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h`, `Speech64Device.h` and `HearsayDevice.h` run in the bus interrupt, `MidiNotes.h`, `FmSynth.h`, `FmPatches.h`, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `AllophoneRenderer.h`, `Sp0256.h`, `HearsayRenderer.h`, `Sp1000.h`, `DigiMaxRenderer.h`, `DigiMax.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h`, `AllophonePort.h` and `Sp1000Port.h` join the two for the speech cartridges, as `SfxKeyboard.h` does for the Sound Expander's keys. `Speech64Roms.h` checks an `.s64` file. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
+| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, its keyboard played from MIDI, the MIDI synthesizer, the SID, the Magic Voice, the Speech 64, the Hearsay 1000, the DigiMax, and the audio output |
 | `tools/` | Wrappers around the core's build |
 
 ## Contributing

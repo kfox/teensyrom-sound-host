@@ -17,7 +17,7 @@ before changing anything in `SoundHost/`.
 ## Rules that bite hardest
 
 - **`SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h`, `Speech64Device.h`,
-  `HearsayDevice.h` and the bus sides of `SpeechPort.h`, `AllophonePort.h` and `Sp1000Port.h` run on the bus path**, in a cycle of about 1 µs. No flash, no SD, no USB, no loops.
+  `HearsayDevice.h` and the bus sides of `SfxKeyboard.h`, `SpeechPort.h`, `AllophonePort.h` and `Sp1000Port.h` run on the bus path**, in a cycle of about 1 µs. No flash, no SD, no USB, no loops.
 - **The host's code is limited to 96 KiB of ITCM.** Mark thread-mode code that runs once
   `FLASHMEM`.
 - **`StereoRing::readPacket()` runs in the USB host interrupt**, once a millisecond. No flash,
@@ -40,6 +40,7 @@ before changing anything in `SoundHost/`.
 - `SoundHost/SfxDevice.h` — runs on the PHI2 path
 - `SoundHost/OplTimers.h` — runs on the PHI2 path
 - `SoundHost/SfxWriteQueue.h` — shared between the PHI2 interrupt and `loop()`
+- `SoundHost/SfxKeyboard.h` — shared between the PHI2 interrupt and `loop()`
 - `SoundHost/MagicVoiceDevice.h` — runs on the PHI2 path
 - `SoundHost/SpeechPort.h` — shared between the PHI2 interrupt and `loop()`
 - `SoundHost/Speech64Device.h` — runs on the PHI2 path

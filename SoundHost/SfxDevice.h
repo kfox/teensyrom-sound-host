@@ -7,12 +7,17 @@
 #include <stdint.h>
 
 #include "OplTimers.h"
+#include "SfxKeyboard.h"
 #include "SfxWriteQueue.h"
 
 class SfxDevice
 {
 public:
-   void begin(uint32_t StampHz) { Timers.begin(StampHz); }
+   void begin(uint32_t StampHz)
+   {
+      Timers.begin(StampHz);
+      Keyboard.begin(StampHz);
+   }
 
    // Address is the low byte of the $DFxx address, here and below.
    static bool answersWrite(uint8_t Address)
@@ -40,12 +45,18 @@ public:
 
    uint8_t read(uint8_t Address) const
    {
-      return isKeyboardRow(Address & DecodedLines) ? NoKeyPressed : Timers.status();
+      return isKeyboardRow(Address & DecodedLines) ? Keyboard.readRow(Address & RowLines) : Timers.status();
+   }
+
+   void finishRead(uint8_t Address, uint32_t Now)
+   {
+      if (isKeyboardRow(Address & DecodedLines)) Keyboard.finishRead(Address & RowLines, Now);
    }
 
    void busCycle(uint32_t Now) { Timers.advance(Now); }
 
    SfxWriteQueue Writes;
+   SfxKeyboard Keyboard;
 
 private:
    // VICE's decode of the OPL ports, mirrored every 128 bytes. A real board
@@ -53,7 +64,7 @@ private:
    static constexpr uint8_t DecodedLines = 0x7F;
    static constexpr uint8_t PortAddress = 0x40, PortData = 0x50, PortStatus = 0x60;
    static constexpr uint8_t KeyboardFirstRow = 0x08, KeyboardLastRow = 0x0F;
-   static constexpr uint8_t NoKeyPressed = 0xFF;
+   static constexpr uint8_t RowLines = 0x07;
 
    static bool isKeyboardRow(uint8_t Port) { return Port >= KeyboardFirstRow && Port <= KeyboardLastRow; }
 
