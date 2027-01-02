@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: MIT
 //
 // The sound host: a TeensyROM+ extension host that answers as a Commodore Sound
-// Expander, a Magic Voice or a Currah Speech 64, or plays what the C64 writes to
-// its SID. The C64 starts to BASIC and loads its software from a drive. The sound
-// goes to a USB audio device on the USB host port. The menu button goes back to
-// the TeensyROM menu.
+// Expander, a Magic Voice, a Currah Speech 64 or a Hearsay 1000, or plays what the
+// C64 writes to its SID. The C64 starts to BASIC and loads its software from a
+// drive. The sound goes to a USB audio device on the USB host port. The menu button
+// goes back to the TeensyROM menu.
 
 #include <SD.h>
 #include <EEPROM.h>
@@ -21,6 +21,8 @@
 #include "AllophoneRenderer.h"
 #include "AudioOutput.h"
 #include "Engine.h"
+#include "HearsayDevice.h"
+#include "HearsayRenderer.h"
 #include "MagicVoiceDevice.h"
 #include "SfxDevice.h"
 #include "SfxRenderer.h"
@@ -54,6 +56,7 @@ static constexpr uint16_t SidFirst = 0xD400, SidLast = 0xD41F;
 static_assert(CpuHz % SidRenderer::SampleRate == 0, "SidRenderer counts whole CPU cycles per sample");
 static_assert(CpuHz % T6721a::SampleRate == 0, "VoiceRenderer counts whole CPU cycles per sample");
 static_assert(CpuHz % AllophoneRenderer::SampleRate == 0, "AllophoneRenderer counts whole CPU cycles per sample");
+static_assert(CpuHz % HearsayRenderer::SampleRate == 0, "HearsayRenderer counts whole CPU cycles per sample");
 
 extern "C" uint32_t set_arm_clock(uint32_t frequency);
 
@@ -65,10 +68,13 @@ MagicVoiceDevice Voice;
 VoiceRenderer VoicePlayer;
 Speech64Device Allophones;
 AllophoneRenderer AllophonePlayer;
+HearsayDevice Hearsay;
+HearsayRenderer HearsayPlayer;
 union
 {
    uint8_t MagicVoice[MagicVoiceDevice::RomBytes];
    Speech64Roms Speech64;
+   uint8_t Hearsay[2][HearsayDevice::RomHalfBytes];
 } Roms;   // one engine runs at a time
 Engine Playing = Engine::SoundExpander;
 AudioOutput Output;
@@ -171,9 +177,9 @@ stcIOHandlers IOHndlr_MagicVoice =
    CycleHndlr_MagicVoice,
 };
 
-FASTRUN void DriveSpeech64Lines()
+FASTRUN void DriveGameAndExrom(bool Low)
 {
-   if (Allophones.linesAreLow())
+   if (Low)
    {
       SetGameAssert;
       SetExROMAssert;
@@ -190,7 +196,7 @@ FASTRUN void SwitchSpeech64Rom(uint16_t Address, bool R_Wn)
    if (!Speech64Device::switchesRom(Address, R_Wn) || !CpuTakesThisRead) return;
    Allophones.switchRom();
    while (GP6_Phi2(ReadGPIO6)) ;   // the C64 is still reading the byte from the ROM it is about to lose
-   DriveSpeech64Lines();
+   DriveGameAndExrom(Allophones.linesAreLow());
 }
 
 FASTRUN void IO1Hndlr_Speech64(uint8_t Address, bool R_Wn)
@@ -209,6 +215,49 @@ stcIOHandlers IOHndlr_Speech64 =
    NULL,
    NULL,
    NULL,
+};
+
+FASTRUN void SwitchHearsayRom(bool In)
+{
+   Hearsay.switchRom(In);
+   DriveGameAndExrom(Hearsay.linesAreLow());
+}
+
+FASTRUN void IO1Hndlr_Hearsay(uint8_t Address, bool R_Wn)
+{
+   SwitchHearsayRom(false);
+}
+
+FASTRUN void IO2Hndlr_Hearsay(uint8_t Address, bool R_Wn)
+{
+   if (HearsayDevice::switchesRomIn(Address)) SwitchHearsayRom(true);
+   if (!HearsayDevice::isChip(Address)) return;
+   if (!R_Wn)
+   {
+      Hearsay.writeChip(Address, DataPortWaitRead());
+      return;
+   }
+   // The C64 starts to miss answers some 30 ns later than this, so all else waits. The reads that a
+   // halted CPU repeats do not get here: the C64's PLA selects no I/O for them.
+   DataPortWriteWait(Hearsay.readChip(Address));
+   Hearsay.finishChipRead(Address);
+}
+
+FASTRUN void CycleHndlr_Hearsay(bool R_Wn)
+{
+   Hearsay.busCycle();
+}
+
+stcIOHandlers IOHndlr_Hearsay =
+{
+   "Hearsay 1000",
+   NULL,
+   IO1Hndlr_Hearsay,
+   IO2Hndlr_Hearsay,
+   NULL,
+   NULL,
+   NULL,
+   CycleHndlr_Hearsay,
 };
 
 FLASHMEM void ReturnToMenu(uint32_t Detail)
@@ -301,9 +350,20 @@ FLASHMEM void ConnectSpeech64(const char *RomPath)
    HIROM_Image = Roms.Speech64.Cartridge;
    HIROM_Mask = Speech64Device::RomBytes - 1;
    Allophones.reset();
-   DriveSpeech64Lines();
+   DriveGameAndExrom(Allophones.linesAreLow());
    fBusSnoopLate = &SwitchSpeech64Rom;
    IOHandler[IOH_None] = &IOHndlr_Speech64;
+}
+
+FLASHMEM void ConnectHearsay(const char *RomPath)
+{
+   ReadRoms(RomPath, &Roms.Hearsay, sizeof Roms.Hearsay);
+   LOROM_Image = Roms.Hearsay[0];
+   HIROM_Image = Roms.Hearsay[1];
+   LOROM_Mask = HIROM_Mask = HearsayDevice::RomHalfBytes - 1;
+   Hearsay.reset();
+   DriveGameAndExrom(Hearsay.linesAreLow());
+   IOHandler[IOH_None] = &IOHndlr_Hearsay;
 }
 
 FLASHMEM void Connect(const char *Launched)
@@ -314,6 +374,7 @@ FLASHMEM void Connect(const char *Launched)
       case Engine::SoundExpanderYm3812: ConnectSoundExpander(); break;
       case Engine::MagicVoice: ConnectMagicVoice(Launched); break;
       case Engine::Speech64: ConnectSpeech64(Launched); break;
+      case Engine::Hearsay: ConnectHearsay(Launched); break;
       default: ConnectSid(); break;
    }
 }
@@ -349,6 +410,7 @@ FLASHMEM void StartPlayer()
       case Engine::Sid8580: SidPlayer.begin(reSID::MOS8580, F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
       case Engine::MagicVoice: VoicePlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
       case Engine::Speech64: AllophonePlayer.begin(Roms.Speech64.Chip, F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
+      case Engine::Hearsay: HearsayPlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
    }
 }
 
@@ -416,7 +478,7 @@ void ResetSpeech64()
 {
    noInterrupts();
    Allophones.reset();
-   DriveSpeech64Lines();
+   DriveGameAndExrom(Allophones.linesAreLow());
    interrupts();
    AllophonePlayer.reset();
 }
@@ -427,6 +489,20 @@ void PlaySpeech64()
    AllophonePlayer.setBusHz(MeasuredBusHz());
    while (AllophonePlayer.sampleIsDue(ARM_DWT_CYCCNT))
       Output.Ring.put(AllophonePlayer.renderSample(Allophones.Speech, Allophones.clockSteps()));
+}
+
+void ResetHearsay()
+{
+   noInterrupts();
+   Hearsay.reset();
+   DriveGameAndExrom(Hearsay.linesAreLow());
+   interrupts();
+}
+
+void PlayHearsay()
+{
+   if (C64IsInReset()) ResetHearsay();
+   while (HearsayPlayer.sampleIsDue(ARM_DWT_CYCCNT)) Output.Ring.put(HearsayPlayer.renderSample(Hearsay.Speech));
 }
 
 void loop()
@@ -440,6 +516,7 @@ void loop()
       case Engine::SoundExpanderYm3812: PlaySoundExpander(); break;
       case Engine::MagicVoice: PlayMagicVoice(); break;
       case Engine::Speech64: PlaySpeech64(); break;
+      case Engine::Hearsay: PlayHearsay(); break;
       default: PlaySid(); break;
    }
 }
