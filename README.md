@@ -43,15 +43,28 @@ own SID plays as well, and answers all reads. Two kinds of write differ from the
 | `$DF40` | write | OPL register select |
 | `$DF50` | write | OPL data |
 | `$DF60` | read | OPL status: bit 7 IRQ, bit 6 timer 1, bit 5 timer 2 |
-| `$DF08`-`$DF0F` | read | The Sound Expander's keyboard, always `$FF`: no key pressed |
+| `$DF08`-`$DF0F` | read | The Sound Expander's full-size keyboard, eight keys to an address: a 0 bit is a key that is down |
 
-Each also answers 128 bytes higher. VICE has the same OPL ports and mirrors, and also
-reads `$FF` at its keyboard ports, which repeat every 32 bytes. The host leaves the rest
+Each also answers 128 bytes higher. VICE has the same OPL ports and mirrors. Its
+keyboard ports repeat every 32 bytes, and no key there is ever down. The host leaves the rest
 of IO2, and all of IO1, alone. The chip keeps its state through a C64 reset.
 
 Newer cartridges at the same addresses, such as the FM-YAM, have a YM3812 (OPL2) instead of the
 YM3526, and some owners have swapped the chip. It adds three waveforms, and music made for it sounds wrong without them. Put
 `3812` in the file's name to get that chip.
+
+### A MIDI controller as its keyboard
+
+Commodore sold a 61-key keyboard that plugged into the Sound Expander. A USB MIDI controller takes its
+place. Put it on a USB hub together with the dongle, and load software that reads the keyboard, such as
+Commodore's own, [sfx.d64.gz](https://ftp.funet.fi/pub/cbm/demodisks/c64/sfx/). Versions patched for the
+FM-YAM may not read it.
+
+- The keys are MIDI's notes 36 to 96, which is where a 61-key controller starts out. Others play nothing.
+- All channels play, except 10, the one for percussion.
+- The sustain pedal works. The keyboard has no velocity, so all notes are equally loud.
+- Commodore's software looks at the keys some 20 to 80 times a second, depending on its tempo. A note too
+  short for that is held until it has been seen.
 
 ## The Magic Voice
 
@@ -202,8 +215,8 @@ npm run build:launcher -- --out build          # the VMS folder; also needs ACME
 
 | Path | What |
 |---|---|
-| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h`, `Speech64Device.h` and `HearsayDevice.h` run in the bus interrupt, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `AllophoneRenderer.h`, `Sp0256.h`, `HearsayRenderer.h`, `Sp1000.h`, `DigiMaxRenderer.h`, `DigiMax.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h`, `AllophonePort.h` and `Sp1000Port.h` join the two for the speech cartridges. `Speech64Roms.h` checks an `.s64` file. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
-| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, the SID, the Magic Voice, the Speech 64, the Hearsay 1000, the DigiMax, and the audio output |
+| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h`, `Speech64Device.h` and `HearsayDevice.h` run in the bus interrupt, `MidiNotes.h`, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `AllophoneRenderer.h`, `Sp0256.h`, `HearsayRenderer.h`, `Sp1000.h`, `DigiMaxRenderer.h`, `DigiMax.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h`, `AllophonePort.h` and `Sp1000Port.h` join the two for the speech cartridges, as `SfxKeyboard.h` does for the Sound Expander's keys. `Speech64Roms.h` checks an `.s64` file. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
+| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, its keyboard played from MIDI, the SID, the Magic Voice, the Speech 64, the Hearsay 1000, the DigiMax, and the audio output |
 | `tools/` | Wrappers around the core's build |
 
 ## Contributing

@@ -25,6 +25,7 @@
 #include "HearsayDevice.h"
 #include "HearsayRenderer.h"
 #include "MagicVoiceDevice.h"
+#include "MidiNotes.h"
 #include "SfxDevice.h"
 #include "SfxRenderer.h"
 #include "SidRenderer.h"
@@ -90,12 +91,16 @@ static void FillAudioPacket(void *Context, uint8_t *Packet, uint32_t Bytes)
 USBHost UsbHost;
 USBHub Hubs[] = { UsbHost, UsbHost };
 UsbAudioOut Dongle(UsbHost, FillAudioPacket, &Output.Ring);
+MIDIDevice MidiIn(UsbHost);
+MidiNotes<SfxKeyboard> ExpanderKeys(Sfx.Keyboard);
 
 FASTRUN void IO2Hndlr_SoundExpander(uint8_t Address, bool R_Wn)
 {
    if (R_Wn)
    {
-      if (Sfx.answersRead(Address)) DataPortWriteWait(Sfx.read(Address));
+      if (!Sfx.answersRead(Address)) return;
+      DataPortWriteWait(Sfx.read(Address));
+      Sfx.finishRead(Address, LastCycCnt);
    }
    else if (Sfx.answersWrite(Address)) Sfx.write(Address, DataPortWaitRead(), LastCycCnt);
 }
@@ -447,10 +452,21 @@ FLASHMEM void setup()
 
 uint32_t MeasuredBusHz() { return MeasuredVidStd == 0 ? SidRenderer::PalHz : SidRenderer::NtscHz; }
 
+void PressExpanderKeys()
+{
+   static bool WasPluggedIn = false;
+
+   while (MidiIn.read()) ExpanderKeys.receive(MidiIn.getType(), MidiIn.getChannel(), MidiIn.getData1(), MidiIn.getData2());
+   if (WasPluggedIn && !MidiIn) ExpanderKeys.releaseAll();
+   WasPluggedIn = MidiIn;
+   Sfx.Keyboard.update(ARM_DWT_CYCCNT);
+}
+
 void PlaySoundExpander()
 {
    static int16_t Block[SfxRenderer::BlockSamples];
 
+   PressExpanderKeys();
    if (!SfxPlayer.blockIsDue(ARM_DWT_CYCCNT)) return;
    SfxPlayer.renderBlock(Sfx.Writes, Block);
    Output.write(Block);
