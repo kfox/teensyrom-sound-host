@@ -99,6 +99,7 @@ static int engines(int Count, char **Paths)
          case Engine::MagicVoice: puts("mgv"); break;
          case Engine::Speech64: puts("s64"); break;
          case Engine::Hearsay: puts("hsy"); break;
+         case Engine::DigiMax: puts("dmx"); break;
       }
    }
    return 0;

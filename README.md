@@ -10,10 +10,12 @@ for the TeensyROM+ that plays one of these sound chips, chosen when you start it
   [MAME](https://github.com/mamedev/mame)'s
 - the SP0256-AL2 of a Currah Speech 64, another speech cartridge, in a port of MAME's
 - the SP1000 of a Hearsay 1000, a third one, written from its datasheet and a recording
+- the four 8-bit DACs of a DigiMax, for digitized sound in stereo
 
-The sound comes out of a USB audio dongle plugged into the TeensyROM+'s USB host port.
+The sound comes out of a USB audio dongle plugged into the TeensyROM+'s USB host port. The
+DigiMax plays in stereo, and all the others the same on both sides.
 
-![The TeensyROM+ flash, with the sound host in the extension slot and the five engines inside it](docs/memory-map.svg)
+![The TeensyROM+ flash, with the sound host in the extension slot and the six engines inside it](docs/memory-map.svg)
 
 The host has its own slot in the TeensyROM+'s flash, beside the TeensyROM firmware. Selecting
 one of its files in the menu starts the host in place of the firmware, with the RAM to itself.
@@ -121,6 +123,27 @@ speech uses for voices, the level of the noise, the chip's clock and the cartrid
 measured from a recording. The chip's other four voices are read off drawings in a
 [thesis](https://pure.tue.nl/ws/portalfiles/portal/46738541/296078-1.pdf) from Eindhoven.
 
+## The DigiMax
+
+The [DigiMax](https://c64os.com/buyersguide/digimax) is a board for the C64's user port. The host
+needs nothing plugged in there: it listens to what the C64 writes to the port. The cartridge version
+of the board works too, at `$DE00`. These are the only writes it plays:
+
+| DAC | Side | User port, `$DD00` bits 3 and 2, then the level to `$DD01` | Cartridge |
+|---|---|---|---|
+| A | left | `10` | `$DE00` |
+| B | right | `11` | `$DE01` |
+| C | right | `00` | `$DE02` |
+| D | left | `01` | `$DE03` |
+
+The sides are those of the
+[designer's test program](https://gitlab.com/VanessaE/dac-projects/-/blob/main/DigiMAX/DigiMAX%20Mk1/mk1-channel-test.bas).
+The Mk2 board's automatic switching between channels, and its inputs, are not there. Writes to the RAM
+under these addresses are played too: on the bus they look the same.
+
+Many DigiMax programs, such as Modplay 64 and GeoRAM Digi, also want a memory expansion in the cartridge port,
+where the TeensyROM+ is. The sound host has none, so those do not run with it.
+
 ## Installing and starting
 
 You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
@@ -130,7 +153,7 @@ You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
 2. Select the `.TRH` file in the TeensyROM menu to install it. It replaces any other
    installed extension.
 3. Put a file for each chip you want on the SD card. Only the name matters for the Sound
-   Expander and the SID, not what is in the file:
+   Expander, the SID and the DigiMax, not what is in the file:
 
    | File | Chip |
    |---|---|
@@ -141,9 +164,10 @@ You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
    | the Magic Voice's ROM, with a name ending in `.mgv` | Magic Voice |
    | the Speech 64's two ROMs, joined, with a name ending in `.s64` | Speech 64 |
    | the Hearsay 1000's ROM, with a name ending in `.hsy` | Hearsay 1000 |
+   | any name ending in `.dmx` | DigiMax |
 
-4. Select one. The C64 restarts to BASIC with that chip in place. With the Sound Expander or
-   a SID, a C128 restarts in 128 mode: enter `GO64` for C64 software. The Magic Voice,
+4. Select one. The C64 restarts to BASIC with that chip in place. With the Sound Expander,
+   a SID or the DigiMax, a C128 restarts in 128 mode: enter `GO64` for C64 software. The Magic Voice,
    the Speech 64 and the Hearsay 1000 have not been tried on a C128.
 
 Load your software from a drive. The TeensyROM menu button goes back to the menu, which
@@ -178,8 +202,8 @@ npm run build:launcher -- --out build          # the VMS folder; also needs ACME
 
 | Path | What |
 |---|---|
-| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h`, `Speech64Device.h` and `HearsayDevice.h` run in the bus interrupt, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `AllophoneRenderer.h`, `Sp0256.h`, `HearsayRenderer.h`, `Sp1000.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h`, `AllophonePort.h` and `Sp1000Port.h` join the two for the speech cartridges. `Speech64Roms.h` checks an `.s64` file. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
-| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, the SID, the Magic Voice, the Speech 64, the Hearsay 1000, and the audio output |
+| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h`, `Speech64Device.h` and `HearsayDevice.h` run in the bus interrupt, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `AllophoneRenderer.h`, `Sp0256.h`, `HearsayRenderer.h`, `Sp1000.h`, `DigiMaxRenderer.h`, `DigiMax.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h`, `AllophonePort.h` and `Sp1000Port.h` join the two for the speech cartridges. `Speech64Roms.h` checks an `.s64` file. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
+| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, the SID, the Magic Voice, the Speech 64, the Hearsay 1000, the DigiMax, and the audio output |
 | `tools/` | Wrappers around the core's build |
 
 ## Contributing

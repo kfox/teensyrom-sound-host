@@ -44,7 +44,9 @@ function build() {
     '-o', at('speech64'), path.join(TESTS, 'speech64_harness.cpp')]);
   run('c++', ['-std=gnu++17', '-O2', '-ffp-contract=off', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', ...WARNINGS, '-I', HOST,
     '-o', at('hearsay'), path.join(TESTS, 'hearsay_harness.cpp')]);
-  return { hearsay: at('hearsay'), speech64: at('speech64'), voice: at('voice'), sid: at('sid'), harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
+  run('c++', ['-std=gnu++17', '-O2', '-ffp-contract=off', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', ...WARNINGS, '-I', HOST,
+    '-o', at('digimax'), path.join(TESTS, 'digimax_harness.cpp')]);
+  return { digimax: at('digimax'), hearsay: at('hearsay'), speech64: at('speech64'), voice: at('voice'), sid: at('sid'), harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
 }
 const built = build();
 
@@ -82,8 +84,8 @@ export function resample(samples) {
   return samplesOf(to);
 }
 
-export const onRing = (script) => run(built.audio, ['ring'], `${script.join('\n')}\n`).trimEnd().split('\n')
-  .map((line) => line.split(' ').map(Number));
+export const ringText = (script) => run(built.audio, ['ring'], `${script.join('\n')}\n`).trimEnd().split('\n');
+export const onRing = (script) => ringText(script).map((line) => line.split(' ').map(Number));
 
 const hex = (bytes) => `${bytes.map((byte) => byte.toString(16)).join(' ')}\n`;
 
@@ -131,6 +133,16 @@ export function hearsay(script, { busHz = BUS_HZ, renderEvery = 1, firstStamp = 
   const pcm = path.join(workDir, 'hearsay.pcm');
   const answers = run(built.hearsay, [busHz, renderEvery, firstStamp, pcm].map(String), `${script.join('\n')}\n`).trim();
   return { answers: answers ? answers.split('\n') : [], pcm: samplesOf(pcm) };
+}
+
+// { left, right }: 48 kHz samples of a script of { cycle, address, value } that ends at its last cycle.
+export function digimax(script, { busHz = BUS_HZ, firstStamp = 0, renderEvery = 1 } = {}) {
+  const pcm = path.join(workDir, 'digimax.pcm');
+  const lines = script.map((w) => `${w.cycle} ${w.address} ${w.value}\n`).join('');
+  run(built.digimax, [busHz, firstStamp, renderEvery, pcm].map(String), lines);
+  const frames = samplesOf(pcm);
+  const side = (offset) => Int16Array.from({ length: frames.length / 2 }, (_, n) => frames[2 * n + offset]);
+  return { left: side(0), right: side(1) };
 }
 
 export const enginesFor = (paths) => run(built.sid, ['engine', ...paths]).trim().split('\n');

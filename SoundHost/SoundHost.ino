@@ -2,7 +2,7 @@
 //
 // The sound host: a TeensyROM+ extension host that answers as a Commodore Sound
 // Expander, a Magic Voice, a Currah Speech 64 or a Hearsay 1000, or plays what the
-// C64 writes to its SID. The C64 starts to BASIC and loads its software from a
+// C64 writes to its SID or to a DigiMax. The C64 starts to BASIC and loads its software from a
 // drive. The sound goes to a USB audio device on the USB host port. The menu button
 // goes back to the TeensyROM menu.
 
@@ -20,6 +20,7 @@
 #include "Common/WriteSnoop.h"
 #include "AllophoneRenderer.h"
 #include "AudioOutput.h"
+#include "DigiMaxRenderer.h"
 #include "Engine.h"
 #include "HearsayDevice.h"
 #include "HearsayRenderer.h"
@@ -56,14 +57,16 @@ static constexpr uint16_t SidFirst = 0xD400, SidLast = 0xD41F;
 static_assert(CpuHz % SidRenderer::SampleRate == 0, "SidRenderer counts whole CPU cycles per sample");
 static_assert(CpuHz % T6721a::SampleRate == 0, "VoiceRenderer counts whole CPU cycles per sample");
 static_assert(CpuHz % AllophoneRenderer::SampleRate == 0, "AllophoneRenderer counts whole CPU cycles per sample");
+static_assert(CpuHz % DigiMaxRenderer::SampleRate == 0, "DigiMaxRenderer counts whole CPU cycles per sample");
 static_assert(CpuHz % HearsayRenderer::SampleRate == 0, "HearsayRenderer counts whole CPU cycles per sample");
 
 extern "C" uint32_t set_arm_clock(uint32_t frequency);
 
 SfxDevice Sfx;
 SfxRenderer SfxPlayer;
-WriteSnoop<> SidWrites;
+WriteSnoop<> SnoopedWrites;   // one engine runs at a time
 SidRenderer SidPlayer;
+DigiMaxRenderer DigiMaxPlayer;
 MagicVoiceDevice Voice;
 VoiceRenderer VoicePlayer;
 Speech64Device Allophones;
@@ -114,9 +117,9 @@ stcIOHandlers IOHndlr_SoundExpander =
    CycleHndlr_SoundExpander,
 };
 
-FASTRUN void SnoopSid(uint16_t Address, bool R_Wn)
+FASTRUN void SnoopWrites(uint16_t Address, bool R_Wn)
 {
-   if (!R_Wn && SidWrites.watches(Address)) SidWrites.push({StartCycCnt, Address, DataPortWaitRead()});
+   if (!R_Wn && SnoopedWrites.watches(Address)) SnoopedWrites.push({StartCycCnt, Address, DataPortWaitRead()});
 }
 
 // A read while BA is low is one the halted CPU repeats, or the VIC's. Answering the VIC would fight the
@@ -276,8 +279,8 @@ FLASHMEM uint32_t PlaybackReport()
 {
    const iso_out_stats_t Usb = iso_out_stats();
    const uint32_t Gaps = Output.Ring.underruns() + Usb.errors + Usb.missed;
-   const uint32_t Lost = Sfx.Writes.dropped() + SidWrites.dropped();
-   const uint32_t MostWaiting = max(Sfx.Writes.highWater(), SidWrites.highWater());
+   const uint32_t Lost = Sfx.Writes.dropped() + SnoopedWrites.dropped();
+   const uint32_t MostWaiting = max(Sfx.Writes.highWater(), SnoopedWrites.highWater());
    return min(Lost, 0xFFul) << 24 | min(Gaps, 0xFFFul) << 12 | MostWaiting;
 }
 
@@ -325,8 +328,15 @@ FLASHMEM void ConnectSoundExpander()
 
 FLASHMEM void ConnectSid()
 {
-   SidWrites.watch(SidFirst, SidLast);
-   fBusSnoopLate = &SnoopSid;
+   SnoopedWrites.watch(SidFirst, SidLast);
+   fBusSnoopLate = &SnoopWrites;
+}
+
+FLASHMEM void ConnectDigiMax()
+{
+   SnoopedWrites.watch(DigiMax::UserPortFirst, DigiMax::UserPortLast);
+   SnoopedWrites.watch(DigiMax::CartridgeFirst, DigiMax::CartridgeLast);
+   fBusSnoopLate = &SnoopWrites;
 }
 
 FLASHMEM void ReadRoms(const char *Path, void *Into, uint32_t Bytes)
@@ -375,6 +385,7 @@ FLASHMEM void Connect(const char *Launched)
       case Engine::MagicVoice: ConnectMagicVoice(Launched); break;
       case Engine::Speech64: ConnectSpeech64(Launched); break;
       case Engine::Hearsay: ConnectHearsay(Launched); break;
+      case Engine::DigiMax: ConnectDigiMax(); break;
       default: ConnectSid(); break;
    }
 }
@@ -411,6 +422,7 @@ FLASHMEM void StartPlayer()
       case Engine::MagicVoice: VoicePlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
       case Engine::Speech64: AllophonePlayer.begin(Roms.Speech64.Chip, F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
       case Engine::Hearsay: HearsayPlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
+      case Engine::DigiMax: DigiMaxPlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
    }
 }
 
@@ -450,8 +462,17 @@ void PlaySid()
 
    if (!SidPlayer.blockIsDue(ARM_DWT_CYCCNT)) return;
    SidPlayer.setBusHz(MeasuredBusHz());
-   SidPlayer.renderBlock(SidWrites, Block);
+   SidPlayer.renderBlock(SnoopedWrites, Block);
    for (const int16_t Sample : Block) Output.Ring.put(Sample);
+}
+
+void PlayDigiMax()
+{
+   static StereoFrame Block[DigiMaxRenderer::BlockSamples];
+
+   if (!DigiMaxPlayer.blockIsDue(ARM_DWT_CYCCNT)) return;
+   DigiMaxPlayer.renderBlock(SnoopedWrites, Block);
+   for (const StereoFrame Frame : Block) Output.Ring.put(Frame);
 }
 
 bool C64IsInReset() { return !digitalReadFast(BiDir_Reset_PIN); }
@@ -517,6 +538,7 @@ void loop()
       case Engine::MagicVoice: PlayMagicVoice(); break;
       case Engine::Speech64: PlaySpeech64(); break;
       case Engine::Hearsay: PlayHearsay(); break;
+      case Engine::DigiMax: PlayDigiMax(); break;
       default: PlaySid(); break;
    }
 }

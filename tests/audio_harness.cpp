@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 //
 //   audio_harness resample <in.pcm> <out.pcm>   s16 at the chip's rate to s16 at 48 kHz
-//   audio_harness ring < script                 p <first> <count> puts a ramp; g <frames> prints
-//                                               a packet's left samples; u prints the underruns
+//   audio_harness ring < script                 p <first> <count> puts a ramp on both sides;
+//                                               s <left> <right> <count> puts one frame many times;
+//                                               g <frames> prints a packet, a side that differs from
+//                                               the left after a slash; u prints the underruns
 //   audio_harness describe < hex                prints what an AudioControl and an AudioStreaming
 //                                               interface offer at 48 kHz, one configuration a line
 #include <cstdio>
@@ -43,6 +45,12 @@ static int ring()
          In >> First >> Count;
          for (int Num = 0; Num < Count; Num++) Ring.put((int16_t)(First + Num));
       }
+      else if (Command == 's')
+      {
+         int Left, Right;
+         In >> Left >> Right >> Count;
+         while (Count--) Ring.put(StereoFrame{(int16_t)Left, (int16_t)Right});
+      }
       else if (Command == 'g')
       {
          In >> Count;
@@ -51,8 +59,9 @@ static int ring()
          for (int Num = 0; Num < Count; Num++)
          {
             const uint8_t *Frame = &Packet[Num * 4];
-            if (memcmp(Frame, Frame + 2, 2)) return 1;
-            printf("%d%c", (int16_t)(Frame[0] | Frame[1] << 8), Num + 1 < Count ? ' ' : '\n');
+            printf("%d", (int16_t)(Frame[0] | Frame[1] << 8));
+            if (memcmp(Frame, Frame + 2, 2)) printf("/%d", (int16_t)(Frame[2] | Frame[3] << 8));
+            putchar(Num + 1 < Count ? ' ' : '\n');
          }
       }
       else printf("%u\n", Ring.underruns());
