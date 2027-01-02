@@ -48,7 +48,9 @@ function build() {
     '-o', at('digimax'), path.join(TESTS, 'digimax_harness.cpp')]);
   run('c++', ['-std=gnu++17', '-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', ...WARNINGS, '-I', HOST,
     '-o', at('keyboard'), path.join(TESTS, 'keyboard_harness.cpp')]);
-  return { keyboard: at('keyboard'), digimax: at('digimax'), hearsay: at('hearsay'), speech64: at('speech64'), voice: at('voice'), sid: at('sid'), harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
+  run('c++', ['-std=gnu++17', '-O2', '-fsanitize=address,undefined', '-fno-sanitize-recover=all', ...WARNINGS, '-I', HOST,
+    '-o', at('synth'), path.join(TESTS, 'synth_harness.cpp'), ...chip]);
+  return { synth: at('synth'), keyboard: at('keyboard'), digimax: at('digimax'), hearsay: at('hearsay'), speech64: at('speech64'), voice: at('voice'), sid: at('sid'), harness: at('harness'), reference: at('reference'), audio: at('audio'), usb: at('usb') };
 }
 const built = build();
 
@@ -161,6 +163,16 @@ export function keyboard(script, { firstStamp = 0 } = {}) {
   const scans = run(built.keyboard, [String(firstStamp)], `${inOrder.map(line).join('\n')}\n`).trim().split('\n');
   return scans.map((scan) => scan.split(' ').flatMap((row, r) =>
     [...Array(8).keys()].filter((bit) => !(parseInt(row, 16) >> bit & 1)).map((bit) => r * 8 + bit)));
+}
+
+// { writes, pcm }: the chip's register writes for a script of { us, midi: [type, channel, data1, data2] }, and its
+// samples at the chip's rate up to the last message.
+export function midiSynth(script) {
+  const pcm = path.join(workDir, 'synth.pcm');
+  const inOrder = [...script].sort((a, b) => a.us - b.us);
+  const lines = inOrder.map(({ us, midi }) => `${us} ${midi.join(' ')}\n`).join('');
+  const writes = run(built.synth, [pcm], lines).trim().split('\n').map((line) => line.split(' ').map(Number));
+  return { writes: writes.map(([us, register, value]) => ({ us, register, value })), pcm: samplesOf(pcm) };
 }
 
 export const enginesFor = (paths) => run(built.sid, ['engine', ...paths]).trim().split('\n');

@@ -12,6 +12,8 @@ for the TeensyROM+ that plays one of these sound chips, chosen when you start it
 - the SP1000 of a Hearsay 1000, a third one, written from its datasheet and a recording
 - the four 8-bit DACs of a DigiMax, for digitized sound in stereo
 
+A USB MIDI controller can play the Sound Expander's software, or the YM3812 by itself.
+
 The sound comes out of a USB audio dongle plugged into the TeensyROM+'s USB host port. The
 DigiMax plays in stereo, and all the others the same on both sides.
 
@@ -65,6 +67,17 @@ FM-YAM may not read it.
 - The sustain pedal works. The keyboard has no velocity, so all notes are equally loud.
 - Commodore's software looks at the keys some 20 to 80 times a second, depending on its tempo. A note too
   short for that is held until it has been seen.
+
+## A MIDI synthesizer
+
+The host also plays a YM3812 straight from a USB MIDI controller, with no C64 software. Start a `.sfx`
+file whose name begins with `midi`, such as `midi.sfx`. The C64 restarts to BASIC and takes no part.
+
+- Nine notes sound at once, over all channels together. A tenth takes the place of the oldest.
+- A program change picks the sound: one for each of General MIDI's sixteen families of eight programs,
+  so programs 1 to 8 are the same piano.
+- Channel 10 plays drums, on General MIDI's notes 35 to 52, 55, 57 and 59.
+- It follows velocity, the sustain pedal, the channel volume, and pitch bend over two semitones.
 
 ## The Magic Voice
 
@@ -172,6 +185,7 @@ You need a TeensyROM+ (PCB v0.4) with firmware 0.9.1 or later.
    |---|---|
    | any name ending in `.sfx` | Sound Expander |
    | the same, with `3812` in the name, such as `3812.sfx` | Sound Expander with a YM3812 |
+   | the same, with a name that begins with `midi`, such as `midi.sfx` | YM3812 played over MIDI |
    | any name ending in `.rsd` | SID 6581 |
    | the same, with `8580` in the name, such as `8580.rsd` | SID 8580 |
    | the Magic Voice's ROM, with a name ending in `.mgv` | Magic Voice |
@@ -215,8 +229,8 @@ npm run build:launcher -- --out build          # the VMS folder; also needs ACME
 
 | Path | What |
 |---|---|
-| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h`, `Speech64Device.h` and `HearsayDevice.h` run in the bus interrupt, `MidiNotes.h`, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `AllophoneRenderer.h`, `Sp0256.h`, `HearsayRenderer.h`, `Sp1000.h`, `DigiMaxRenderer.h`, `DigiMax.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h`, `AllophonePort.h` and `Sp1000Port.h` join the two for the speech cartridges, as `SfxKeyboard.h` does for the Sound Expander's keys. `Speech64Roms.h` checks an `.s64` file. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
-| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, its keyboard played from MIDI, the SID, the Magic Voice, the Speech 64, the Hearsay 1000, the DigiMax, and the audio output |
+| `SoundHost/` | The host sketch, flat because the core's `--host-sketch` does not descend into folders. `SfxDevice.h`, `OplTimers.h`, `SfxWriteQueue.h`, `MagicVoiceDevice.h`, `Speech64Device.h` and `HearsayDevice.h` run in the bus interrupt, `MidiNotes.h`, `FmSynth.h`, `FmPatches.h`, `SfxRenderer.h`, `SidRenderer.h`, `VoiceRenderer.h`, `T6721a.h`, `AllophoneRenderer.h`, `Sp0256.h`, `HearsayRenderer.h`, `Sp1000.h`, `DigiMaxRenderer.h`, `DigiMax.h`, `Resampler.h` and `AudioOutput.h` in `loop()`, and `SpeechPort.h`, `AllophonePort.h` and `Sp1000Port.h` join the two for the speech cartridges, as `SfxKeyboard.h` does for the Sound Expander's keys. `Speech64Roms.h` checks an `.s64` file. `UsbAudioOut.*` drives the dongle, which takes its samples from `StereoRing.h` in the USB host interrupt. |
+| `tests/` | The device and renderer on a simulated C64 bus, DRO traces checked against golden renders, its keyboard played from MIDI, the MIDI synthesizer, the SID, the Magic Voice, the Speech 64, the Hearsay 1000, the DigiMax, and the audio output |
 | `tools/` | Wrappers around the core's build |
 
 ## Contributing

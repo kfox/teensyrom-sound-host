@@ -2,7 +2,7 @@
 //
 // The sound host: a TeensyROM+ extension host that answers as a Commodore Sound
 // Expander, a Magic Voice, a Currah Speech 64 or a Hearsay 1000, or plays what the
-// C64 writes to its SID or to a DigiMax. The C64 starts to BASIC and loads its software from a
+// C64 writes to its SID or to a DigiMax, or what comes in over MIDI. The C64 starts to BASIC and loads its software from a
 // drive. The sound goes to a USB audio device on the USB host port. The menu button
 // goes back to the TeensyROM menu.
 
@@ -22,6 +22,7 @@
 #include "AudioOutput.h"
 #include "DigiMaxRenderer.h"
 #include "Engine.h"
+#include "FmSynth.h"
 #include "HearsayDevice.h"
 #include "HearsayRenderer.h"
 #include "MagicVoiceDevice.h"
@@ -93,6 +94,8 @@ USBHub Hubs[] = { UsbHost, UsbHost };
 UsbAudioOut Dongle(UsbHost, FillAudioPacket, &Output.Ring);
 MIDIDevice MidiIn(UsbHost);
 MidiNotes<SfxKeyboard> ExpanderKeys(Sfx.Keyboard);
+FmSynth Synth(Sfx.Writes);   // in place of the C64, which is not connected then
+MidiNotes<FmSynth> SynthNotes(Synth);
 
 FASTRUN void IO2Hndlr_SoundExpander(uint8_t Address, bool R_Wn)
 {
@@ -391,6 +394,7 @@ FLASHMEM void Connect(const char *Launched)
       case Engine::Speech64: ConnectSpeech64(Launched); break;
       case Engine::Hearsay: ConnectHearsay(Launched); break;
       case Engine::DigiMax: ConnectDigiMax(); break;
+      case Engine::MidiSynth: break;
       default: ConnectSid(); break;
    }
 }
@@ -422,6 +426,10 @@ FLASHMEM void StartPlayer()
    {
       case Engine::SoundExpander: StartSoundExpander(OplModel::YM3526); break;
       case Engine::SoundExpanderYm3812: StartSoundExpander(OplModel::YM3812); break;
+      case Engine::MidiSynth:
+         StartSoundExpander(OplModel::YM3812);
+         Synth.begin(ARM_DWT_CYCCNT);
+         break;
       case Engine::Sid6581: SidPlayer.begin(reSID::MOS6581, F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
       case Engine::Sid8580: SidPlayer.begin(reSID::MOS8580, F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
       case Engine::MagicVoice: VoicePlayer.begin(F_CPU_ACTUAL, ARM_DWT_CYCCNT); break;
@@ -452,24 +460,64 @@ FLASHMEM void setup()
 
 uint32_t MeasuredBusHz() { return MeasuredVidStd == 0 ? SidRenderer::PalHz : SidRenderer::NtscHz; }
 
-void PressExpanderKeys()
+bool MidiWasUnplugged()
 {
    static bool WasPluggedIn = false;
 
-   while (MidiIn.read()) ExpanderKeys.receive(MidiIn.getType(), MidiIn.getChannel(), MidiIn.getData1(), MidiIn.getData2());
-   if (WasPluggedIn && !MidiIn) ExpanderKeys.releaseAll();
+   const bool Unplugged = WasPluggedIn && !MidiIn;
    WasPluggedIn = MidiIn;
+   return Unplugged;
+}
+
+#define FLASHMEM_WITH_CALLEES FLASHMEM __attribute__((flatten))
+
+FLASHMEM_WITH_CALLEES void TakeMidiForExpander()
+{
+   ExpanderKeys.receive(MidiIn.getType(), MidiIn.getChannel(), MidiIn.getData1(), MidiIn.getData2());
+}
+
+FLASHMEM_WITH_CALLEES void ReleaseExpanderKeys() { ExpanderKeys.releaseAll(); }
+
+FLASHMEM_WITH_CALLEES void TakeMidiForSynth()
+{
+   SynthNotes.receive(MidiIn.getType(), MidiIn.getChannel(), MidiIn.getData1(), MidiIn.getData2());
+   Synth.adjust(MidiIn.getType(), MidiIn.getChannel(), MidiIn.getData1(), MidiIn.getData2());
+}
+
+FLASHMEM_WITH_CALLEES void ForgetSynthController()
+{
+   SynthNotes.releaseAll();
+   Synth.centreBends();
+}
+
+void PressExpanderKeys()
+{
+   while (MidiIn.read()) TakeMidiForExpander();
+   if (MidiWasUnplugged()) ReleaseExpanderKeys();
    Sfx.Keyboard.update(ARM_DWT_CYCCNT);
+}
+
+void PlayOplBlock()
+{
+   static int16_t Block[SfxRenderer::BlockSamples];
+
+   if (!SfxPlayer.blockIsDue(ARM_DWT_CYCCNT)) return;
+   SfxPlayer.renderBlock(Sfx.Writes, Block);
+   Output.write(Block);
 }
 
 void PlaySoundExpander()
 {
-   static int16_t Block[SfxRenderer::BlockSamples];
-
    PressExpanderKeys();
-   if (!SfxPlayer.blockIsDue(ARM_DWT_CYCCNT)) return;
-   SfxPlayer.renderBlock(Sfx.Writes, Block);
-   Output.write(Block);
+   PlayOplBlock();
+}
+
+void PlayMidiSynth()
+{
+   Synth.setNow(ARM_DWT_CYCCNT);
+   while (MidiIn.read()) TakeMidiForSynth();
+   if (MidiWasUnplugged()) ForgetSynthController();
+   PlayOplBlock();
 }
 
 void PlaySid()
@@ -551,6 +599,7 @@ void loop()
    {
       case Engine::SoundExpander:
       case Engine::SoundExpanderYm3812: PlaySoundExpander(); break;
+      case Engine::MidiSynth: PlayMidiSynth(); break;
       case Engine::MagicVoice: PlayMagicVoice(); break;
       case Engine::Speech64: PlaySpeech64(); break;
       case Engine::Hearsay: PlayHearsay(); break;

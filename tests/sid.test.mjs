@@ -21,6 +21,7 @@ test('the launched file picks the engine', () => {
     '/play.rsd': '6581', '/PLAY.RSD': '6581', '/6581.rsd': '6581',
     '/8580.rsd': '8580', '/music/my 8580.rsd': '8580', '/8580/play.rsd': '6581', '/8580.sfx': 'sfx',
     '/3812.sfx': '3812', '/music/my 3812.SFX': '3812', '/3812/play.sfx': 'sfx', '/3812.rsd': '6581',
+    '/midi.sfx': 'midi', '/music/MIDI 3812.SFX': 'midi', '/midi/play.sfx': 'sfx', '/my midi.sfx': 'sfx', '/midi.rsd': '6581',
   };
   assert.deepEqual(enginesFor(Object.keys(picks)), Object.values(picks));
 });
